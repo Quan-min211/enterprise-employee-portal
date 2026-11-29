@@ -276,12 +276,22 @@ export default function Employees() {
     }
   };
 
-  const openEmployeeProfile = async (id) => {
+  const openEmployeeProfile = async (employee) => {
+    const canViewDetailed = isAdmin || employee.id === user?.id;
+    if (!canViewDetailed && user?.role !== 'manager') {
+      setSelectedEmployee(employee);
+      return;
+    }
+
     try {
-      const response = await employeesApi.getById(id);
+      const response = await employeesApi.getById(employee.id);
       setSelectedEmployee(response.employee);
     } catch (error) {
-      pushToast(error.message || 'Không thể tải hồ sơ nhân viên.', 'error');
+      if (user?.role === 'manager') {
+        setSelectedEmployee(employee);
+      } else {
+        pushToast(error.message || 'Không thể tải hồ sơ nhân viên.', 'error');
+      }
     }
   };
 
@@ -449,7 +459,7 @@ export default function Employees() {
                       <button
                         type="button"
                         className="btn btn-secondary compact-button"
-                        onClick={() => openEmployeeProfile(employee.id)}
+                        onClick={() => openEmployeeProfile(employee)}
                         aria-label={`Xem hồ sơ của ${employee.full_name}`}
                       >
                         <Eye size={14} aria-hidden="true" />
@@ -501,8 +511,8 @@ export default function Employees() {
             <dt>Phòng ban</dt><dd>{selectedEmployee.department?.name || 'Chưa phân bổ'}</dd>
             <dt>Email</dt><dd><a href={`mailto:${selectedEmployee.email}`}>{selectedEmployee.email}</a></dd>
             <dt>Điện thoại</dt><dd>{selectedEmployee.phone || 'Chưa cập nhật'}</dd>
-            <dt>Vai trò</dt><dd>{selectedEmployee.role}</dd>
-            <dt>Ngày vào làm</dt><dd>{selectedEmployee.hire_date || 'Chưa cập nhật'}</dd>
+            {selectedEmployee.role !== undefined && <><dt>Vai trò</dt><dd>{selectedEmployee.role}</dd></>}
+            {selectedEmployee.hire_date !== undefined && <><dt>Ngày vào làm</dt><dd>{selectedEmployee.hire_date || 'Chưa cập nhật'}</dd></>}
             <dt>Trạng thái</dt><dd><data className={`badge ${selectedEmployee.status === 'active' ? 'badge-approved' : 'badge-rejected'}`} value={selectedEmployee.status}>{selectedEmployee.status === 'active' ? 'Đang hoạt động' : 'Đã khóa'}</data></dd>
           </dl>
         </>}

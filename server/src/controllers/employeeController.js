@@ -5,12 +5,42 @@ import { Department, User } from '../models/index.js';
 import { writeAuditLog } from '../utils/auditLogger.js';
 import { getAuthCookieOptions } from '../config/cookie.js';
 import { escapeCsvValue } from '../utils/csv.js';
+import { getManagedDepartmentIds } from '../utils/departmentScope.js';
 import { validatePasswordPolicy } from '../utils/passwordPolicy.js';
 
-
-
 const userInclude = [{ model: Department, as: 'department', attributes: ['id', 'name', 'code'] }];
-const safeAttributes = { exclude: ['password'] };
+
+// Public intranet directory fields (safe for all authenticated coworkers; no HR/security internals)
+const directoryAttributes = [
+  'id',
+  'employee_code',
+  'full_name',
+  'email',
+  'phone',
+  'position',
+  'avatar_url',
+  'department_id',
+  'status'
+];
+
+// Detailed HR & account profile fields (Admin, self, or Manager of the employee's department;
+// still strictly excludes password, token_version, failed_login_attempts, locked_until, deleted_at)
+const detailedAttributes = [
+  'id',
+  'employee_code',
+  'full_name',
+  'email',
+  'phone',
+  'role',
+  'position',
+  'avatar_url',
+  'department_id',
+  'hire_date',
+  'status',
+  'must_change_password',
+  'created_at',
+  'updated_at'
+];
 
 export const getEmployees = async (req, res, next) => {
   try {
@@ -31,9 +61,11 @@ export const getEmployees = async (req, res, next) => {
       where.department_id = department_id;
     }
 
+    const attributes = req.user.role === 'admin' ? detailedAttributes : directoryAttributes;
+
     const { count, rows: employees } = await User.findAndCountAll({
       where,
-      attributes: safeAttributes,
+      attributes,
       include: userInclude,
       limit: pageSize,
       offset: (pageNumber - 1) * pageSize,
@@ -54,13 +86,36 @@ export const getEmployees = async (req, res, next) => {
 
 export const getEmployeeById = async (req, res, next) => {
   try {
-    const employee = await User.findByPk(req.params.id, {
-      attributes: safeAttributes,
+    const targetId = Number(req.params.id);
+    const isAdmin = req.user.role === 'admin';
+    const isSelf = targetId === req.user.id;
+
+    const employee = await User.findByPk(targetId, {
+      attributes: detailedAttributes,
       include: userInclude
     });
 
     if (!employee) {
       return res.status(404).json({ success: false, message: 'Khong tim thay nhan vien.' });
+    }
+
+    if (!isAdmin && !isSelf) {
+      if (req.user.role === 'manager') {
+        const managedDeptIds = await getManagedDepartmentIds(req.user.id);
+        if (!employee.department_id || !managedDeptIds.includes(employee.department_id)) {
+          return res.status(403).json({
+            success: false,
+            code: 'FORBIDDEN',
+            message: 'Ban chi duoc xem ho so chi tiet cua nhan vien thuoc phong ban minh phu trach.'
+          });
+        }
+      } else {
+        return res.status(403).json({
+          success: false,
+          code: 'FORBIDDEN',
+          message: 'Ban khong co quyen xem ho so chi tiet cua nhan vien khac.'
+        });
+      }
     }
 
     res.status(200).json({ success: true, employee });
@@ -110,7 +165,7 @@ export const createEmployee = async (req, res, next) => {
     });
 
     const safeEmployee = await User.findByPk(employee.id, {
-      attributes: safeAttributes,
+      attributes: detailedAttributes,
       include: userInclude
     });
 
@@ -185,7 +240,7 @@ export const updateEmployee = async (req, res, next) => {
     });
 
     const safeEmployee = await User.findByPk(employee.id, {
-      attributes: safeAttributes,
+      attributes: detailedAttributes,
       include: userInclude
     });
 
@@ -257,7 +312,7 @@ export const updateMyProfile = async (req, res, next) => {
     });
 
     const updatedUser = await User.findByPk(req.user.id, {
-      attributes: safeAttributes,
+      attributes: detailedAttributes,
       include: userInclude
     });
 
@@ -371,10 +426,10 @@ export const exportEmployees = async (req, res, next) => {
       ];
     }
 
-    // Role-based scoping: Manager only exports their own department
+    // Role-based scoping: Manager only exports their own managed department(s)
     if (req.user.role === 'manager') {
-      const managerUser = await User.findByPk(req.user.id, { attributes: ['department_id'] });
-      where.department_id = managerUser?.department_id || -1;
+      const deptIds = await getManagedDepartmentIds(req.user.id);
+      where.department_id = deptIds.length > 0 ? { [Op.in]: deptIds } : -1;
     } else if (department_id) {
       where.department_id = department_id;
     }

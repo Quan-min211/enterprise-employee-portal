@@ -159,6 +159,10 @@ export const login = async (req, res, next) => {
 
     const userData = user.toJSON();
     delete userData.password;
+    delete userData.token_version;
+    delete userData.failed_login_attempts;
+    delete userData.locked_until;
+    delete userData.deleted_at;
 
     await writeAuditLog({
       req,
@@ -207,7 +211,9 @@ export const logout = async (req, res, next) => {
 export const getMe = async (req, res, next) => {
   try {
     const user = await User.findByPk(req.user.id, {
-      attributes: { exclude: ['password'] },
+      attributes: {
+        exclude: ['password', 'token_version', 'failed_login_attempts', 'locked_until', 'deleted_at']
+      },
       include: [{ model: Department, as: 'department' }]
     });
 

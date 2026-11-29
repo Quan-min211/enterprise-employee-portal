@@ -52,7 +52,11 @@ axiosClient.interceptors.response.use(
       return Promise.reject(new Error(message));
     }
 
-    if ((error.response?.status === 401 || error.response?.status === 403) && !isAuthEndpoint) {
+    const isSessionInvalid =
+      error.response?.status === 401 ||
+      (error.response?.status === 403 && errorCode === 'INVALID_TOKEN');
+
+    if (isSessionInvalid && !isAuthEndpoint) {
       if (typeof window !== 'undefined' && window.location.pathname !== '/login') {
         window.sessionStorage.setItem('session-expired', '1');
         window.location.assign('/login');

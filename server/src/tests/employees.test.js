@@ -122,7 +122,66 @@ describe('Employee Directory API', () => {
     expect(res.body.success).toBe(true);
     expect(res.body.employee.employee_code).toBe('EMP-001');
     expect(res.body.employee.password).toBeUndefined();
+    expect(res.body.employee.token_version).toBeUndefined();
+    expect(res.body.employee.failed_login_attempts).toBeUndefined();
+    expect(res.body.employee.locked_until).toBeUndefined();
     expect(res.body.employee.department.name).toBe('Phòng Sản Xuất');
+  });
+
+  it('hides internal HR & security fields in GET /api/employees for non-admin users (SEC-07)', async () => {
+    const res = await request(app)
+      .get('/api/employees')
+      .set('Cookie', employeeCookie);
+
+    expect(res.status).toBe(200);
+    for (const emp of res.body.employees) {
+      expect(emp.password).toBeUndefined();
+      expect(emp.token_version).toBeUndefined();
+      expect(emp.failed_login_attempts).toBeUndefined();
+      expect(emp.locked_until).toBeUndefined();
+      expect(emp.must_change_password).toBeUndefined();
+      expect(emp.hire_date).toBeUndefined();
+      expect(emp.role).toBeUndefined();
+      expect(emp.deleted_at).toBeUndefined();
+    }
+  });
+
+  it('enforces BOLA/IDOR authorization on GET /api/employees/:id across roles (SEC-07)', async () => {
+    // 1. Regular employee cannot inspect another user's detailed HR profile (403)
+    const empToAdmin = await request(app)
+      .get(`/api/employees/${adminUser.id}`)
+      .set('Cookie', employeeCookie);
+    expect(empToAdmin.status).toBe(403);
+    expect(empToAdmin.body.code).toBe('FORBIDDEN');
+
+    const empToMgr = await request(app)
+      .get(`/api/employees/${managerUser.id}`)
+      .set('Cookie', employeeCookie);
+    expect(empToMgr.status).toBe(403);
+
+    // 2. Manager CAN inspect an employee in their managed department (PROD)
+    const mgrSameDept = await request(app)
+      .get(`/api/employees/${employeeUser.id}`)
+      .set('Cookie', managerCookie);
+    expect(mgrSameDept.status).toBe(200);
+    expect(mgrSameDept.body.employee.employee_code).toBe('EMP-001');
+
+    // 3. Manager CANNOT inspect an employee in another department (HR) -> 403
+    const mgrOtherDept = await request(app)
+      .get(`/api/employees/${adminUser.id}`)
+      .set('Cookie', managerCookie);
+    expect(mgrOtherDept.status).toBe(403);
+    expect(mgrOtherDept.body.code).toBe('FORBIDDEN');
+
+    // 4. Admin CAN inspect any employee without leaking security counters
+    const adminView = await request(app)
+      .get(`/api/employees/${employeeUser.id}`)
+      .set('Cookie', adminCookie);
+    expect(adminView.status).toBe(200);
+    expect(adminView.body.employee.hire_date).toBe('2024-03-01');
+    expect(adminView.body.employee.failed_login_attempts).toBeUndefined();
+    expect(adminView.body.employee.locked_until).toBeUndefined();
+    expect(adminView.body.employee.token_version).toBeUndefined();
   });
 });
 
