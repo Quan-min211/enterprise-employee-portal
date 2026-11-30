@@ -85,19 +85,35 @@ describe('POST /api/auth/login', () => {
     expect(res.status).toBe(400);
   });
 
-  it('blocks inactive user', async () => {
+  it('blocks inactive user and returns identical generic error to prevent user enumeration (SEC-08)', async () => {
     await User.update({ status: 'inactive' }, { where: { id: testUser.id } });
 
-    const res = await request(app)
+    const inactiveRes = await request(app)
       .post('/api/auth/login')
       .send({ email: 'admin.test@fusheng.com.vn', password: 'Admin@123' });
 
-    expect(res.status).toBe(401);
-    expect(res.body.success).toBe(false);
-    expect(res.body.message).toContain('vo hieu hoa');
+    const unknownRes = await request(app)
+      .post('/api/auth/login')
+      .send({ email: 'does.not.exist@fusheng.com.vn', password: 'Admin@123' });
 
-    // Restore
-    await User.update({ status: 'active' }, { where: { id: testUser.id } });
+    expect(inactiveRes.status).toBe(401);
+    expect(inactiveRes.body.success).toBe(false);
+    expect(inactiveRes.body.code).toBe('INVALID_CREDENTIALS');
+    expect(inactiveRes.body.message).toBe(unknownRes.body.message);
+    expect(inactiveRes.body.code).toBe(unknownRes.body.code);
+
+    // Restore status & failed attempts
+    await User.update({ status: 'active', failed_login_attempts: 0 }, { where: { id: testUser.id } });
+
+    const wrongPassRes = await request(app)
+      .post('/api/auth/login')
+      .send({ email: 'admin.test@fusheng.com.vn', password: 'WrongPassword@999' });
+
+    expect(wrongPassRes.status).toBe(401);
+    expect(wrongPassRes.body.code).toBe(unknownRes.body.code);
+    expect(wrongPassRes.body.message).toBe(unknownRes.body.message);
+
+    await User.update({ failed_login_attempts: 0 }, { where: { id: testUser.id } });
   });
 });
 

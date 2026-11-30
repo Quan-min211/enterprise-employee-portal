@@ -10,6 +10,9 @@ import {
 } from '../middleware/csrf.js';
 import { getAuthCookieOptions, getClearCookieOptions } from '../config/cookie.js';
 
+const INVALID_CREDENTIALS_MESSAGE = 'Email hoac mat khau khong chinh xac.';
+// Dummy hash equalizes bcrypt CPU time when email does not exist (prevents timing enumeration)
+const DUMMY_PASSWORD_HASH = bcrypt.hashSync('DummyAntiTimingEnumeration@2026!', 10);
 
 export const login = async (req, res, next) => {
   try {
@@ -33,10 +36,11 @@ export const login = async (req, res, next) => {
     });
 
     if (!user) {
+      await bcrypt.compare(password, DUMMY_PASSWORD_HASH);
       return res.status(401).json({
         success: false,
         code: 'INVALID_CREDENTIALS',
-        message: 'Email hoac mat khau khong chinh xac.'
+        message: INVALID_CREDENTIALS_MESSAGE
       });
     }
 
@@ -99,7 +103,6 @@ export const login = async (req, res, next) => {
         user.failed_login_attempts = newAttempts;
         await user.save();
 
-        const remaining = maxFailedAttempts - newAttempts;
         await writeAuditLog({
           req,
           userId: user.id,
@@ -111,12 +114,13 @@ export const login = async (req, res, next) => {
 
         return res.status(401).json({
           success: false,
-          message: `Email hoac mat khau khong chinh xac. Con ${remaining} lan thu truoc khi tai khoan bi khoa.`
+          code: 'INVALID_CREDENTIALS',
+          message: INVALID_CREDENTIALS_MESSAGE
         });
       }
     }
 
-    // 3. Check if account is active
+    // 3. Check if account is active (use identical generic error to prevent user enumeration)
     if (user.status !== 'active') {
       await writeAuditLog({
         req,
@@ -128,7 +132,8 @@ export const login = async (req, res, next) => {
       });
       return res.status(401).json({
         success: false,
-        message: 'Tai khoan da bi vo hieu hoa. Vui long lien he quan tri vien.'
+        code: 'INVALID_CREDENTIALS',
+        message: INVALID_CREDENTIALS_MESSAGE
       });
     }
 

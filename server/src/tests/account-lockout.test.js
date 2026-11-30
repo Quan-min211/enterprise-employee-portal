@@ -62,14 +62,15 @@ afterAll(async () => {
 });
 
 describe('Temporary Account Lockout by User/Email', () => {
-  it('increments failed attempts on wrong password and returns remaining count', async () => {
+  it('increments failed attempts on wrong password without leaking remaining count (SEC-08)', async () => {
     const res = await request(app)
       .post('/api/auth/login')
       .send({ email: victimEmail, password: 'WrongPassword@1' });
 
     expect(res.status).toBe(401);
     expect(res.body.success).toBe(false);
-    expect(res.body.message).toContain('Con 4 lan thu');
+    expect(res.body.code).toBe('INVALID_CREDENTIALS');
+    expect(res.body.message).toBe('Email hoac mat khau khong chinh xac.');
 
     const user = await User.findByPk(victimUser.id);
     expect(user.failed_login_attempts).toBe(1);
