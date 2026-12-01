@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import rateLimit from 'express-rate-limit';
 import { body, param, query } from 'express-validator';
 import {
   changeMyPassword,
@@ -15,6 +16,21 @@ import { validateRequest } from '../middleware/validateRequest.js';
 import { passwordValidator } from '../utils/passwordPolicy.js';
 
 const router = Router();
+
+// Strict per-user rate limiter for password change (5 attempts / 15 minutes) — SEC-09
+export const passwordChangeLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 5,
+  keyGenerator: (req) => `pwd-change:user:${req.user?.id || 'anon'}`,
+  skip: (req) => process.env.NODE_ENV === 'test' && !req.headers['x-test-rate-limit'],
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  message: {
+    success: false,
+    code: 'RATE_LIMIT_EXCEEDED',
+    message: 'Qua nhieu lan thu doi mat khau. Vui long thu lai sau 15 phut.'
+  }
+});
 
 router.get(
   '/',
@@ -65,6 +81,7 @@ router.put(
 router.put(
   '/me/password',
   verifyToken,
+  passwordChangeLimiter,
   [
     body('current_password').notEmpty().withMessage('Mat khau hien tai la bat buoc.'),
     passwordValidator('new_password', false)

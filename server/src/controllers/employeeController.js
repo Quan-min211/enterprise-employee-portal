@@ -333,6 +333,14 @@ export const changeMyPassword = async (req, res, next) => {
 
     const isMatch = await bcrypt.compare(current_password, user.password);
     if (!isMatch) {
+      await writeAuditLog({
+        req,
+        userId: req.user.id,
+        action: 'employee.password.change.failed',
+        entityType: 'user',
+        entityId: req.user.id,
+        details: { reason: 'wrong_current_password' }
+      });
       return res.status(400).json({ success: false, message: 'Mat khau hien tai khong chinh xac.' });
     }
 
