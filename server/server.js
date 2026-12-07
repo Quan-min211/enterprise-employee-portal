@@ -21,15 +21,50 @@ dotenv.config();
 const app = express();
 const PORT = process.env.PORT || 3000;
 
-// Trust reverse proxy (Render, Koyeb, Railway, Vercel, Cloudflare, Nginx)
-app.set('trust proxy', 1);
+// Parse TRUST_PROXY safely to prevent X-Forwarded-For spoofing & permissive trust-all (SEC-10)
+export const resolveTrustProxy = (rawValue) => {
+  if (rawValue === undefined || rawValue === null || String(rawValue).trim() === '') {
+    return 1;
+  }
+
+  if (typeof rawValue === 'boolean') {
+    return rawValue ? 1 : false;
+  }
+
+  if (typeof rawValue === 'number') {
+    return Number.isInteger(rawValue) && rawValue > 0 ? rawValue : false;
+  }
+
+  const normalized = String(rawValue).trim();
+  const lower = normalized.toLowerCase();
+
+  if (lower === 'false' || lower === '0' || lower === 'off' || lower === 'none') {
+    return false;
+  }
+
+  // Never return boolean `true` (trusting all proxies allows trivial X-Forwarded-For spoofing
+  // and triggers ERR_ERL_PERMISSIVE_TRUST_PROXY in express-rate-limit v8)
+  if (lower === 'true') {
+    return 1;
+  }
+
+  if (/^\d+$/.test(normalized)) {
+    const hops = Number.parseInt(normalized, 10);
+    return hops > 0 ? hops : false;
+  }
+
+  return normalized;
+};
+
+// Trust reverse proxy according to deployment topology (Render/Nginx = 1 hop, direct = false, or subnet CIDR)
+app.set('trust proxy', resolveTrustProxy(process.env.TRUST_PROXY));
 
 const isTestEnv = process.env.NODE_ENV === 'test';
 
 const apiLimiter = rateLimit({
   windowMs: 60 * 1000,
   limit: 100,
-  skip: () => isTestEnv,
+  skip: (req) => isTestEnv && !req.headers['x-test-rate-limit'],
   standardHeaders: 'draft-7',
   legacyHeaders: false
 });
@@ -37,10 +72,14 @@ const apiLimiter = rateLimit({
 const loginLimiter = rateLimit({
   windowMs: 60 * 1000,
   limit: 5,
-  skip: () => isTestEnv,
+  skip: (req) => isTestEnv && !req.headers['x-test-rate-limit'],
   standardHeaders: 'draft-7',
   legacyHeaders: false,
-  message: { success: false, message: 'Qua nhieu lan dang nhap. Vui long thu lai sau 1 phut.' }
+  message: {
+    success: false,
+    code: 'RATE_LIMIT_EXCEEDED',
+    message: 'Qua nhieu lan dang nhap. Vui long thu lai sau 1 phut.'
+  }
 });
 
 // Configure strict CORS origin allowlist (exact match, no wildcard domains)

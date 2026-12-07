@@ -39,17 +39,18 @@ afterAll(async () => {
 });
 
 describe('Audit Logger Extraction Helpers', () => {
-  it('extractClientIp correctly extracts from x-forwarded-for chain', () => {
-    const reqWithProxy = {
+  it('extractClientIp uses Express trust-proxy req.ip and ignores raw x-forwarded-for', () => {
+    const reqWithTrustedProxy = {
+      ip: '150.172.238.178',
       headers: { 'x-forwarded-for': '203.0.113.195, 70.41.3.18, 150.172.238.178' }
     };
-    expect(extractClientIp(reqWithProxy)).toBe('203.0.113.195');
+    expect(extractClientIp(reqWithTrustedProxy)).toBe('150.172.238.178');
 
-    const reqDirect = {
-      headers: {},
-      socket: { remoteAddress: '192.168.1.50' }
+    const reqDirectWithSpoofedHeader = {
+      headers: { 'x-forwarded-for': '203.0.113.195' },
+      socket: { remoteAddress: '::ffff:192.168.1.50' }
     };
-    expect(extractClientIp(reqDirect)).toBe('192.168.1.50');
+    expect(extractClientIp(reqDirectWithSpoofedHeader)).toBe('192.168.1.50');
 
     expect(extractClientIp(null)).toBeNull();
   });

@@ -1,4 +1,5 @@
 import { AppError } from '../utils/AppError.js';
+import { extractClientIp } from '../utils/auditLogger.js';
 
 /**
  * Sanitize error messages to prevent leaking sensitive information
@@ -152,7 +153,7 @@ export const errorHandler = (err, req, res, _next) => {
   }
 
   // Internal server-side logging (always logs complete debug info securely on server)
-  const clientIp = req.headers?.['x-forwarded-for'] || req.socket?.remoteAddress || 'unknown';
+  const clientIp = extractClientIp(req) || 'unknown';
   console.error(
     `[API Error] ${req.method || 'UNKNOWN'} ${req.originalUrl || req.url || '/'} | Status: ${statusCode} | Code: ${code} | IP: ${clientIp} | Msg: ${err.message}`
   );
