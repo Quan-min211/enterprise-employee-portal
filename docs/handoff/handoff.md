@@ -1,6 +1,6 @@
 # HANDOFF — Bàn Giao Trạng Thái Đồ Án (Enterprise Employee Portal)
 
-> **Cập nhật lần cuối:** 07/12/2026  
+> **Cập nhật lần cuối:** 08/12/2026  
 > **Dự án:** Cổng Thông Tin Nội Bộ Nhân Viên — Công ty TNHH Công nghiệp Fu Sheng (Việt Nam)  
 > **Tài liệu bắt buộc đọc đầu tiên cho phiên chat mới:**
 > 1. `AGENTS.md` (luật bắt buộc: 100% Semantic HTML5, không Tailwind, ES Modules, Sequelize ORM, không raw SQL trong business logic)
@@ -20,10 +20,10 @@
   - Đã có **12 bản migration** (`001_initial_schema.js` → `012_add_token_version.js`).
   - Khi khởi động với `DB_SYNC=false` (môi trường Render/Production), `server/server.js` đã tự động chạy `migrateUp()` trước khi mở cổng HTTP để đồng bộ schema an toàn lên TiDB Cloud.
 - **Tiến độ Kiểm toán Bảo mật & Pentest (`docs/SECURITY_PENTEST_AUDIT.md`):**
-  - **Đã hoàn thành 10 / 15 hạng mục** (`SEC-01` → `SEC-10`):
+  - **Đã hoàn thành 11 / 15 hạng mục** (`SEC-01` → `SEC-11`):
     - **Giai đoạn 1 (Critical/High Quick Wins):** Hoàn thành **5/5** (`SEC-01`, `SEC-02`, `SEC-03`, `SEC-05`, `SEC-06`).
     - **Giai đoạn 2 (Auth, Session & Data Privacy):** Hoàn thành **4/5** (`SEC-04`, `SEC-07`, `SEC-08`, `SEC-09`); chỉ còn `SEC-12`.
-    - **Giai đoạn 3 (Infra, Docker, Nginx, CI/CD):** Đã xong `SEC-10`; còn `SEC-11`, `SEC-13`, `SEC-14`, và phần nhỏ còn lại của `SEC-15`.
+    - **Giai đoạn 3 (Infra, Docker, Nginx, CI/CD):** Đã xong `SEC-10`, `SEC-11`; còn `SEC-13`, `SEC-14`, và phần nhỏ còn lại của `SEC-15`.
 
 ---
 
@@ -51,7 +51,7 @@
    - Code: `server/server.js` (gọi `migrateUp()` từ `server/src/migrations/run.js`)
    - Nhật ký: `docs/diary/w11_12.md` (đã thay nội dung seed giả lập Tuần 12 bằng 3 phân hệ nghiệp vụ lõi)
 
-### 2.2. Kiểm toán Bảo mật & Vá Lỗ Hổng Pentest (`SEC-01` → `SEC-10`)
+### 2.2. Kiểm toán Bảo mật & Vá Lỗ Hổng Pentest (`SEC-01` → `SEC-11`)
 - **Báo cáo tổng thể:** `docs/SECURITY_PENTEST_AUDIT.md`
 - **[SEC-01] Chặn CORS wildcard `.vercel.app` & `*`:**
   - Code: `server/server.js` (`parseAllowedOrigins`, `isOriginAllowed`)
@@ -84,6 +84,9 @@
 - **[SEC-10] Chống giả mạo `X-Forwarded-For` vượt Rate Limit & làm sai lệch Audit Log / Server Logs:**
   - Code: `server/src/utils/auditLogger.js` (`normalizeIp`, `extractClientIp` qua `req.ip` + `net.isIP`), `server/src/middleware/errorHandler.js`, `server/server.js` (`resolveTrustProxy(process.env.TRUST_PROXY)`), `client/nginx.conf`, `render.yaml`, `docker-compose.yml`, `server/.env.example`
   - Test: `server/src/tests/clientIpSpoofing.test.js`, `server/src/tests/audit-log-traceability.test.js`
+- **[SEC-11] Cứng hóa HTTP Security Headers (CSP, HSTS, X-Frame-Options, Permissions-Policy) trên Nginx & Vercel:**
+  - Code: `client/nginx.conf` (`server_tokens off`, 6 security headers ở `server {}` + `proxy_hide_header` trên `/api/`), `client/vercel.json`
+  - Test: `client/src/tests/securityHeaders.test.js`
 
 ---
 
@@ -92,15 +95,13 @@
 1. **[SEC-12] (Hoàn tất Giai đoạn 2 — Medium):**
    - Tạo helper escape ký tự đại diện `%`, `_`, `\` cho các truy vấn `Op.like` trong `employeeController.js` và `leaveController.js`.
    - Bổ sung validation chặt cho `POST /api/leaves` (`ot_hours` trong khoảng hợp lệ `0.5`–`24`, kiểm tra `end_date >= start_date`) và `PUT /api/employees/me` (`avatar_url` chỉ cho phép giao thức `http` / `https`).
-2. **[SEC-11] (Giai đoạn 3 — Medium):**
-   - Thêm bộ HTTP Security Headers (`X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`, `Content-Security-Policy`) vào `client/nginx.conf` và `client/vercel.json`.
-3. **[SEC-13] (Giai đoạn 3 — Low / Infra):**
+2. **[SEC-13] (Giai đoạn 3 — Low / Infra):**
    - Sửa `docker-compose.yml` (bind MySQL `127.0.0.1:3306:3306` hoặc bỏ public port, bỏ mật khẩu fallback yếu) và cập nhật `server/Dockerfile` (`npm ci --omit=dev`, chạy dưới `USER node`).
-4. **[SEC-14] (Giai đoạn 3 — Low / Supply Chain):**
+3. **[SEC-14] (Giai đoạn 3 — Low / Supply Chain):**
    - Nâng cấp các gói có CVE đã biết (`axios`, `express`, `vite`) và thêm bước `npm audit --audit-level=high` vào `.github/workflows/ci.yml`.
-5. **[SEC-15] (Phần còn lại — Low / Frontend):**
+4. **[SEC-15] (Phần còn lại — Low / Frontend):**
    - *(Lưu ý: `axiosClient.js` phân biệt `401`/`403` và guard `must_change_password` đã được xử lý trong SEC-03 & SEC-07)* — chỉ cần bổ sung thêm route guard `user.role === 'admin'` cho route `/departments` trong `client/src/App.jsx`.
-6. **Giai đoạn 4 — Nghiệm thu tổng thể:**
+5. **Giai đoạn 4 — Nghiệm thu tổng thể:**
    - Chạy full `npm run lint` + `npm test` trên cả `server` và `client`, rà soát toàn bộ checklist trước khi đóng gói báo cáo.
 
 ---
