@@ -5,6 +5,7 @@ import { ensureBalance } from './leaveBalanceController.js';
 import { getManagedDepartmentIds } from '../utils/departmentScope.js';
 import { escapeCsvValue } from '../utils/csv.js';
 import { writeAuditLog } from '../utils/auditLogger.js';
+import { buildSafeLikePattern } from '../utils/sqlSearch.js';
 
 const csvHeaders = [
   'Ma don', 'Nguoi nop', 'Ma nhan vien', 'Phong ban',
@@ -91,8 +92,8 @@ const buildLeaveFilters = async (req) => {
     where.user_id = Number(req.query.user_id);
   }
 
-  if (req.query.search && req.user.role !== 'employee') {
-    const searchKeyword = `%${req.query.search.trim()}%`;
+  const searchKeyword = buildSafeLikePattern(req.query.search);
+  if (searchKeyword && req.user.role !== 'employee') {
     applicantWhere[Op.or] = [
       { full_name: { [Op.like]: searchKeyword } },
       { employee_code: { [Op.like]: searchKeyword } }

@@ -23,7 +23,45 @@ router.post(
     body('request_type').optional().isIn(['leave', 'overtime']).withMessage('Loai yeu cau khong hop le.'),
     body('leave_type').optional().isIn(['annual', 'sick', 'unpaid', 'overtime', 'other']).withMessage('Loai phep khong hop le.'),
     body('start_date').isISO8601().withMessage('Ngay bat dau khong hop le.'),
-    body('end_date').isISO8601().withMessage('Ngay ket thuc khong hop le.'),
+    body('end_date')
+      .isISO8601()
+      .withMessage('Ngay ket thuc khong hop le.')
+      .bail()
+      .custom((endDate, { req }) => {
+        const startDate = req.body?.start_date;
+        if (!startDate) return true;
+        const startMs = Date.parse(String(startDate).slice(0, 10));
+        const endMs = Date.parse(String(endDate).slice(0, 10));
+        if (!Number.isNaN(startMs) && !Number.isNaN(endMs) && endMs < startMs) {
+          throw new Error('Ngay ket thuc phai lon hon hoac bang ngay bat dau.');
+        }
+        return true;
+      }),
+    body('ot_hours')
+      .optional({ nullable: true })
+      .custom((value, { req }) => {
+        if (value === '') return true;
+
+        const effectiveRequestType = req.body?.request_type || 'leave';
+        if (effectiveRequestType === 'leave') {
+          throw new Error('Khong duoc truyen ot_hours khi loai yeu cau la nghi phep.');
+        }
+
+        if (
+          typeof value === 'boolean' ||
+          typeof value === 'object' ||
+          (typeof value === 'string' && value.trim() === '')
+        ) {
+          throw new Error('So gio OT phai la so hop le tu 0.5 den 24.');
+        }
+
+        const hours = Number(value);
+        if (!Number.isFinite(hours) || hours < 0.5 || hours > 24) {
+          throw new Error('So gio OT phai nam trong khoang tu 0.5 den 24 gio.');
+        }
+
+        return true;
+      }),
     body('reason').trim().isLength({ min: 10, max: 1000 }).withMessage('Ly do tu 10 den 1000 ky tu.')
   ],
   validateRequest,
@@ -39,7 +77,7 @@ router.get(
     query('leave_type').optional().isIn(['annual', 'sick', 'unpaid', 'overtime', 'other']).withMessage('Loai phep khong hop le.'),
     query('department_id').optional().isInt({ min: 1 }).withMessage('Phong ban khong hop le.'),
     query('user_id').optional().isInt({ min: 1 }).withMessage('Nhan vien khong hop le.'),
-    query('search').optional().trim(),
+    query('search').optional().trim().isLength({ max: 100 }).withMessage('Tu khoa tim kiem toi da 100 ky tu.'),
     query('date_from').optional().isISO8601().withMessage('Ngay bat dau loc khong hop le.'),
     query('date_to').optional().isISO8601().withMessage('Ngay ket thuc loc khong hop le.'),
     query('page').optional().isInt({ min: 1 }),
@@ -59,7 +97,7 @@ router.get(
     query('leave_type').optional().isIn(['annual', 'sick', 'unpaid', 'overtime', 'other']).withMessage('Loai phep khong hop le.'),
     query('department_id').optional().isInt({ min: 1 }).withMessage('Phong ban khong hop le.'),
     query('user_id').optional().isInt({ min: 1 }).withMessage('Nhan vien khong hop le.'),
-    query('search').optional().trim(),
+    query('search').optional().trim().isLength({ max: 100 }).withMessage('Tu khoa tim kiem toi da 100 ky tu.'),
     query('date_from').optional().isISO8601().withMessage('Ngay bat dau loc khong hop le.'),
     query('date_to').optional().isISO8601().withMessage('Ngay ket thuc loc khong hop le.')
   ],

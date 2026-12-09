@@ -7,6 +7,7 @@ import { getAuthCookieOptions } from '../config/cookie.js';
 import { escapeCsvValue } from '../utils/csv.js';
 import { getManagedDepartmentIds } from '../utils/departmentScope.js';
 import { validatePasswordPolicy } from '../utils/passwordPolicy.js';
+import { buildSafeLikePattern } from '../utils/sqlSearch.js';
 
 const userInclude = [{ model: Department, as: 'department', attributes: ['id', 'name', 'code'] }];
 
@@ -49,11 +50,12 @@ export const getEmployees = async (req, res, next) => {
     const pageSize = Math.min(Math.max(Number(limit) || 10, 1), 50);
     const where = { status: 'active' };
 
-    if (search) {
+    const searchPattern = buildSafeLikePattern(search);
+    if (searchPattern) {
       where[Op.or] = [
-        { full_name: { [Op.like]: `%${search}%` } },
-        { employee_code: { [Op.like]: `%${search}%` } },
-        { email: { [Op.like]: `%${search}%` } }
+        { full_name: { [Op.like]: searchPattern } },
+        { employee_code: { [Op.like]: searchPattern } },
+        { email: { [Op.like]: searchPattern } }
       ];
     }
 
@@ -134,6 +136,7 @@ export const createEmployee = async (req, res, next) => {
       role = 'employee',
       position,
       phone,
+      avatar_url,
       department_id,
       hire_date,
       status = 'active',
@@ -149,6 +152,7 @@ export const createEmployee = async (req, res, next) => {
       role,
       position,
       phone,
+      avatar_url: avatar_url || null,
       department_id: department_id || null,
       hire_date: hire_date || null,
       status,
@@ -202,7 +206,8 @@ export const updateEmployee = async (req, res, next) => {
     ];
     const payload = allowedFields.reduce((acc, field) => {
       if (req.body[field] !== undefined) {
-        acc[field] = req.body[field] ?? null;
+        const val = field === 'avatar_url' && req.body[field] === '' ? null : req.body[field];
+        acc[field] = val ?? null;
       }
       return acc;
     }, {});
@@ -290,7 +295,7 @@ export const updateMyProfile = async (req, res, next) => {
     const allowedFields = ['full_name', 'phone', 'avatar_url'];
     const payload = allowedFields.reduce((acc, field) => {
       if (req.body[field] !== undefined) {
-        acc[field] = req.body[field];
+        acc[field] = field === 'avatar_url' && req.body[field] === '' ? null : req.body[field];
       }
       return acc;
     }, {});
@@ -426,11 +431,12 @@ export const exportEmployees = async (req, res, next) => {
       where.status = 'active';
     }
 
-    if (search) {
+    const searchPattern = buildSafeLikePattern(search);
+    if (searchPattern) {
       where[Op.or] = [
-        { full_name: { [Op.like]: `%${search}%` } },
-        { employee_code: { [Op.like]: `%${search}%` } },
-        { email: { [Op.like]: `%${search}%` } }
+        { full_name: { [Op.like]: searchPattern } },
+        { employee_code: { [Op.like]: searchPattern } },
+        { email: { [Op.like]: searchPattern } }
       ];
     }
 
