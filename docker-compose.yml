@@ -1,7 +1,7 @@
 services:
 
   # ---------------------------------------------------------------------------
-  # MySQL 8.0
+  # MySQL 8.0 (bound strictly to host loopback 127.0.0.1 — SEC-13)
   # ---------------------------------------------------------------------------
   db:
     image: mysql:8.0
@@ -10,21 +10,21 @@ services:
     environment:
       MYSQL_DATABASE: ${DB_NAME:-eep_db}
       MYSQL_USER: ${DB_USER:-eep_user}
-      MYSQL_PASSWORD: ${DB_PASSWORD:-eep_secret_change_me}
-      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:-root_secret_change_me}
+      MYSQL_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD must be set in .env}
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?DB_ROOT_PASSWORD must be set in .env}
     volumes:
       - mysql_data:/var/lib/mysql
       - ./docker/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
     ports:
-      - "3306:3306"
+      - "127.0.0.1:3306:3306"
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "${DB_USER:-eep_user}", "-p${DB_PASSWORD:-eep_secret_change_me}"]
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "${DB_USER:-eep_user}", "-p${DB_PASSWORD:?DB_PASSWORD must be set in .env}"]
       interval: 10s
       timeout: 5s
       retries: 10
 
   # ---------------------------------------------------------------------------
-  # Express.js Backend API
+  # Express.js Backend API (non-root `node` user — SEC-13)
   # ---------------------------------------------------------------------------
   server:
     build:
@@ -37,19 +37,21 @@ services:
       DB_PORT: 3306
       DB_NAME: ${DB_NAME:-eep_db}
       DB_USER: ${DB_USER:-eep_user}
-      DB_PASSWORD: ${DB_PASSWORD:-eep_secret_change_me}
-      JWT_SECRET: ${JWT_SECRET:-change_this_jwt_secret_in_production}
+      DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD must be set in .env}
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set in .env}
       PORT: 3000
       TRUST_PROXY: ${TRUST_PROXY:-1}
     ports:
       - "3000:3000"
+    security_opt:
+      - no-new-privileges:true
     depends_on:
       db:
         condition: service_healthy
     restart: unless-stopped
 
   # ---------------------------------------------------------------------------
-  # ReactJS Frontend (Vite build served via nginx)
+  # ReactJS Frontend (Vite build served via non-root Nginx on 8080 — SEC-13)
   # Development: use `npm run dev` locally instead
   # ---------------------------------------------------------------------------
   client:
@@ -57,7 +59,9 @@ services:
       context: ./client
       dockerfile: Dockerfile
     ports:
-      - "5173:80"
+      - "5173:8080"
+    security_opt:
+      - no-new-privileges:true
     depends_on:
       - server
     restart: unless-stopped

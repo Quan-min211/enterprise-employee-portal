@@ -1,6 +1,6 @@
 # HANDOFF — Bàn Giao Trạng Thái Đồ Án (Enterprise Employee Portal)
 
-> **Cập nhật lần cuối:** 09/12/2026  
+> **Cập nhật lần cuối:** 10/12/2026  
 > **Dự án:** Cổng Thông Tin Nội Bộ Nhân Viên — Công ty TNHH Công nghiệp Fu Sheng (Việt Nam)  
 > **Tài liệu bắt buộc đọc đầu tiên cho phiên chat mới:**
 > 1. `AGENTS.md` (luật bắt buộc: 100% Semantic HTML5, không Tailwind, ES Modules, Sequelize ORM, không raw SQL trong business logic)
@@ -20,10 +20,10 @@
   - Đã có **12 bản migration** (`001_initial_schema.js` → `012_add_token_version.js`).
   - Khi khởi động với `DB_SYNC=false` (môi trường Render/Production), `server/server.js` đã tự động chạy `migrateUp()` trước khi mở cổng HTTP để đồng bộ schema an toàn lên TiDB Cloud.
 - **Tiến độ Kiểm toán Bảo mật & Pentest (`docs/SECURITY_PENTEST_AUDIT.md`):**
-  - **Đã hoàn thành 12 / 15 hạng mục** (`SEC-01` → `SEC-12`):
+  - **Đã hoàn thành 13 / 15 hạng mục** (`SEC-01` → `SEC-13`):
     - **Giai đoạn 1 (Critical/High Quick Wins):** Hoàn thành **5/5** (`SEC-01`, `SEC-02`, `SEC-03`, `SEC-05`, `SEC-06`).
     - **Giai đoạn 2 (Auth, Session & Data Privacy):** Hoàn thành **5/5** (`SEC-04`, `SEC-07`, `SEC-08`, `SEC-09`, `SEC-12`).
-    - **Giai đoạn 3 (Infra, Docker, Nginx, CI/CD):** Đã xong `SEC-10`, `SEC-11`; chỉ còn 3 mục Low (`SEC-13`, `SEC-14`, và phần nhỏ còn lại của `SEC-15`).
+    - **Giai đoạn 3 (Infra, Docker, Nginx, CI/CD):** Hoàn thành **3/5** (`SEC-10`, `SEC-11`, `SEC-13`); chỉ còn 2 mục Low (`SEC-14` và phần nhỏ còn lại của `SEC-15`).
 
 ---
 
@@ -51,7 +51,7 @@
    - Code: `server/server.js` (gọi `migrateUp()` từ `server/src/migrations/run.js`)
    - Nhật ký: `docs/diary/w11_12.md` (đã thay nội dung seed giả lập Tuần 12 bằng 3 phân hệ nghiệp vụ lõi)
 
-### 2.2. Kiểm toán Bảo mật & Vá Lỗ Hổng Pentest (`SEC-01` → `SEC-12`)
+### 2.2. Kiểm toán Bảo mật & Vá Lỗ Hổng Pentest (`SEC-01` → `SEC-13`)
 - **Báo cáo tổng thể:** `docs/SECURITY_PENTEST_AUDIT.md`
 - **[SEC-01] Chặn CORS wildcard `.vercel.app` & `*`:**
   - Code: `server/server.js` (`parseAllowedOrigins`, `isOriginAllowed`)
@@ -90,18 +90,19 @@
 - **[SEC-12] Escape ký tự đại diện SQL `Op.like` (`%`, `_`, `\`) & siết chặt validate nghiệp vụ đầu vào:**
   - Code: `server/src/utils/sqlSearch.js` (`escapeLikePattern`, `buildSafeLikePattern`), `server/src/controllers/employeeController.js`, `server/src/controllers/leaveController.js`, `server/src/routes/leaveRoutes.js` (`end_date >= start_date`, `ot_hours` `0.5`–`24` & chặn trên đơn `leave`), `server/src/routes/employeeRoutes.js` (`avatar_url` chỉ nhận `http`/`https`, hỗ trợ xóa về `null`)
   - Test: `server/src/tests/inputValidationAndLikeEscape.test.js`
+- **[SEC-13] Cứng hóa Docker Compose, khóa cổng MySQL & chạy Container quyền non-root:**
+  - Code: `docker-compose.yml` (`127.0.0.1:3306:3306`, `${VAR:?...}`, `no-new-privileges:true`, `5173:8080`), `server/Dockerfile` (`npm ci --omit=dev`, `USER node`, `HEALTHCHECK`), `client/Dockerfile` & `client/nginx.conf` (`npm ci`, `USER nginx` cổng `8080`, `HEALTHCHECK`), `server/.dockerignore`, `client/.dockerignore`, `.env.example`
+  - Test: `server/src/tests/dockerHardening.test.js`
 
 ---
 
 ## 3. Các Bước Tiếp Theo (Theo Thứ Tự Ưu Tiên)
 
-1. **[SEC-13] (Giai đoạn 3 — Low / Infra):**
-   - Sửa `docker-compose.yml` (bind MySQL `127.0.0.1:3306:3306` hoặc bỏ public port, bỏ mật khẩu fallback yếu) và cập nhật `server/Dockerfile` (`npm ci --omit=dev`, chạy dưới `USER node`).
-2. **[SEC-14] (Giai đoạn 3 — Low / Supply Chain):**
+1. **[SEC-14] (Giai đoạn 3 — Low / Supply Chain):**
    - Nâng cấp các gói có CVE đã biết (`axios`, `express`, `vite`) và thêm bước `npm audit --audit-level=high` vào `.github/workflows/ci.yml`.
-3. **[SEC-15] (Phần còn lại — Low / Frontend):**
+2. **[SEC-15] (Phần còn lại — Low / Frontend):**
    - *(Lưu ý: `axiosClient.js` phân biệt `401`/`403` và guard `must_change_password` đã được xử lý trong SEC-03 & SEC-07)* — chỉ cần bổ sung thêm route guard `user.role === 'admin'` cho route `/departments` trong `client/src/App.jsx`.
-4. **Giai đoạn 4 — Nghiệm thu tổng thể:**
+3. **Giai đoạn 4 — Nghiệm thu tổng thể:**
    - Chạy full `npm run lint` + `npm test` trên cả `server` và `client`, rà soát toàn bộ checklist trước khi đóng gói báo cáo.
 
 ---

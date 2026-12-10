@@ -88,7 +88,7 @@ describe('Frontend Security Headers — client/nginx.conf (SEC-11)', () => {
     expect(directives['base-uri']).toEqual(["'self'"]);
     expect(directives['form-action']).toEqual(["'self'"]);
     expect(directives['frame-ancestors']).toEqual(["'none'"]);
-    // Local Docker Nginx listens on HTTP port 80; upgrade-insecure-requests must NOT be forced here
+    // Local Docker Nginx listens on HTTP port 8080; upgrade-insecure-requests must NOT be forced here
     expect(directives['upgrade-insecure-requests']).toBeUndefined();
   });
 });
