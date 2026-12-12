@@ -1,0 +1,26 @@
+title = "Enterprise Employee Portal — Gitleaks Secret Scanning Config (SEC-14)"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Ignore non-production template files, test fixtures, dev seeders, docs, and AI reference toolkits"
+paths = [
+  '''(^|/)\.env\.example$''',
+  '''^docs/''',
+  '''^README\.md$''',
+  '''(^|/)package-lock\.json$''',
+  '''(^|/)src/tests/''',
+  '''^server/src/config/seed\.js$''',
+  '''^server/src/seeders/''',
+  '''^\.github/workflows/ci\.yml$''',
+  '''^\.agents/''',
+  '''^impeccable/''',
+  '''^spec-kit/''',
+  '''^taste-skill/'''
+]
+regexes = [
+  '''eep_secret_change_me''',
+  '''root_secret_change_me''',
+  '''(Admin|Manager|Employee)@123'''
+]
