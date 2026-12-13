@@ -84,9 +84,21 @@ function DocumentTitle() {
 }
 
 // ---------------------------------------------------------------------------
+// Role-based route guard — prevents non-authorized roles from mounting
+// restricted admin screens such as /departments and /audit-logs (SEC-15)
+// ---------------------------------------------------------------------------
+export function RequireRole({ allowedRoles, children }) {
+  const { user } = useAuth();
+  if (!user || !allowedRoles.includes(user.role)) {
+    return <NotFound />;
+  }
+  return children;
+}
+
+// ---------------------------------------------------------------------------
 // Protected shell — renders only when the user is authenticated
 // ---------------------------------------------------------------------------
-function ProtectedLayout() {
+export function ProtectedLayout() {
   const { user, loading } = useAuth();
   const location = useLocation();
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -143,8 +155,22 @@ function ProtectedLayout() {
               <Route path="/announcements"   element={<Announcements />} />
               <Route path="/internship-plan" element={<InternshipPlan />} />
               <Route path="/profile"         element={<Profile />} />
-              <Route path="/departments"     element={<Departments />} />
-              <Route path="/audit-logs"      element={user.role === 'admin' ? <AuditLogs /> : <NotFound />} />
+              <Route
+                path="/departments"
+                element={
+                  <RequireRole allowedRoles={['admin']}>
+                    <Departments />
+                  </RequireRole>
+                }
+              />
+              <Route
+                path="/audit-logs"
+                element={
+                  <RequireRole allowedRoles={['admin']}>
+                    <AuditLogs />
+                  </RequireRole>
+                }
+              />
               <Route path="*"               element={<NotFound />} />
             </Routes>
           </Suspense>
