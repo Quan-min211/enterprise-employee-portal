@@ -97,14 +97,13 @@ export const isOriginAllowed = (origin, allowedOrigins) => {
   return allowedOrigins.includes(normalizedOrigin);
 };
 
-const configuredOrigins = parseAllowedOrigins(process.env.CLIENT_URL);
-
 app.use(helmet());
 app.use(requestId);
 app.use(requestLogger);
 app.use(cors({
   origin: (origin, callback) => {
-    if (isOriginAllowed(origin, configuredOrigins)) {
+    const allowedOrigins = parseAllowedOrigins(process.env.CLIENT_URL);
+    if (isOriginAllowed(origin, allowedOrigins)) {
       return callback(null, true);
     }
     return callback(new AppError(`CORS blocked: Origin ${origin} is not allowed.`, 403, 'CORS_BLOCKED'));

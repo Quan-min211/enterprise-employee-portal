@@ -1,6 +1,6 @@
 # HANDOFF — Bàn Giao Trạng Thái Đồ Án (Enterprise Employee Portal)
 
-> **Cập nhật lần cuối:** 10/12/2026  
+> **Cập nhật lần cuối:** 16/12/2026  
 > **Dự án:** Cổng Thông Tin Nội Bộ Nhân Viên — Công ty TNHH Công nghiệp Fu Sheng (Việt Nam)  
 > **Tài liệu bắt buộc đọc đầu tiên cho phiên chat mới:**
 > 1. `AGENTS.md` (luật bắt buộc: 100% Semantic HTML5, không Tailwind, ES Modules, Sequelize ORM, không raw SQL trong business logic)
@@ -20,10 +20,11 @@
   - Đã có **12 bản migration** (`001_initial_schema.js` → `012_add_token_version.js`).
   - Khi khởi động với `DB_SYNC=false` (môi trường Render/Production), `server/server.js` đã tự động chạy `migrateUp()` trước khi mở cổng HTTP để đồng bộ schema an toàn lên TiDB Cloud.
 - **Tiến độ Kiểm toán Bảo mật & Pentest (`docs/SECURITY_PENTEST_AUDIT.md`):**
-  - **Đã hoàn thành 13 / 15 hạng mục** (`SEC-01` → `SEC-13`):
+  - **Đã hoàn thành 15 / 15 hạng mục** (`SEC-01` → `SEC-15` — 100% lộ trình vá lỗi):
     - **Giai đoạn 1 (Critical/High Quick Wins):** Hoàn thành **5/5** (`SEC-01`, `SEC-02`, `SEC-03`, `SEC-05`, `SEC-06`).
     - **Giai đoạn 2 (Auth, Session & Data Privacy):** Hoàn thành **5/5** (`SEC-04`, `SEC-07`, `SEC-08`, `SEC-09`, `SEC-12`).
-    - **Giai đoạn 3 (Infra, Docker, Nginx, CI/CD):** Hoàn thành **3/5** (`SEC-10`, `SEC-11`, `SEC-13`); chỉ còn 2 mục Low (`SEC-14` và phần nhỏ còn lại của `SEC-15`).
+    - **Giai đoạn 3 (Infra, Docker, Nginx, CI/CD & Frontend Guards):** Hoàn thành **5/5** (`SEC-10`, `SEC-11`, `SEC-13`, `SEC-14`, `SEC-15`).
+    - **Giai đoạn 4 (Kiểm thử Pentest & Nghiệm thu Bảo mật):** Đã hoàn thành **3/5** (`first-time-password.test.js`, `jwtRevocation.test.js`, và `cors.test.js`).
 
 ---
 
@@ -51,7 +52,7 @@
    - Code: `server/server.js` (gọi `migrateUp()` từ `server/src/migrations/run.js`)
    - Nhật ký: `docs/diary/w11_12.md` (đã thay nội dung seed giả lập Tuần 12 bằng 3 phân hệ nghiệp vụ lõi)
 
-### 2.2. Kiểm toán Bảo mật & Vá Lỗ Hổng Pentest (`SEC-01` → `SEC-13`)
+### 2.2. Kiểm toán Bảo mật & Vá Lỗ Hổng Pentest (`SEC-01` → `SEC-15`)
 - **Báo cáo tổng thể:** `docs/SECURITY_PENTEST_AUDIT.md`
 - **[SEC-01] Chặn CORS wildcard `.vercel.app` & `*`:**
   - Code: `server/server.js` (`parseAllowedOrigins`, `isOriginAllowed`)
@@ -93,17 +94,19 @@
 - **[SEC-13] Cứng hóa Docker Compose, khóa cổng MySQL & chạy Container quyền non-root:**
   - Code: `docker-compose.yml` (`127.0.0.1:3306:3306`, `${VAR:?...}`, `no-new-privileges:true`, `5173:8080`), `server/Dockerfile` (`npm ci --omit=dev`, `USER node`, `HEALTHCHECK`), `client/Dockerfile` & `client/nginx.conf` (`npm ci`, `USER nginx` cổng `8080`, `HEALTHCHECK`), `server/.dockerignore`, `client/.dockerignore`, `.env.example`
   - Test: `server/src/tests/dockerHardening.test.js`
+- **[SEC-14] Vá lỗ hổng thư viện chuỗi cung ứng (`axios`, `express`, `vite`) & tích hợp Quét Bảo Mật CI/CD:**
+  - Code: `server/package.json` (`express ^4.21.2`, `express-validator ^7.3.0`, `mysql2 ^3.12.0` + `overrides`), `client/package.json` (`axios ^1.13.6`, `vite ^5.4.21`, `react-router-dom ^6.30.1` + `overrides`), `.github/workflows/ci.yml` (`permissions: contents: read`, `npm audit --audit-level=high`, job `secret-scan` Gitleaks), `.gitleaks.toml`
+  - Test: `server/src/tests/supplyChainSecurity.test.js`
+- **[SEC-15] Tách biệt xử lý `401` / `403` trên Axios Client & hoàn thiện Route Guards Frontend (`must_change_password`, `/departments`, `/audit-logs`):**
+  - Code: `client/src/api/axiosClient.js` (`handleApiResponseError`), `client/src/App.jsx` (`RequireRole`, `ProtectedLayout`)
+  - Test: `client/src/tests/routeGuardsAndAxios.test.jsx`
 
 ---
 
 ## 3. Các Bước Tiếp Theo (Theo Thứ Tự Ưu Tiên)
 
-1. **[SEC-14] (Giai đoạn 3 — Low / Supply Chain):**
-   - Nâng cấp các gói có CVE đã biết (`axios`, `express`, `vite`) và thêm bước `npm audit --audit-level=high` vào `.github/workflows/ci.yml`.
-2. **[SEC-15] (Phần còn lại — Low / Frontend):**
-   - *(Lưu ý: `axiosClient.js` phân biệt `401`/`403` và guard `must_change_password` đã được xử lý trong SEC-03 & SEC-07)* — chỉ cần bổ sung thêm route guard `user.role === 'admin'` cho route `/departments` trong `client/src/App.jsx`.
-3. **Giai đoạn 4 — Nghiệm thu tổng thể:**
-   - Chạy full `npm run lint` + `npm test` trên cả `server` và `client`, rà soát toàn bộ checklist trước khi đóng gói báo cáo.
+1. **Giai đoạn 4 — Nghiệm thu tổng thể:**
+   - Chạy full `npm run lint` + `npm test` trên cả `server` và `client`, rà soát checklist Giai đoạn 4 trong `docs/SECURITY_PENTEST_AUDIT.md` trước khi đóng gói báo cáo.
 
 ---
 
