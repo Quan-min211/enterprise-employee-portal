@@ -1,6 +1,6 @@
 # HANDOFF — Bàn Giao Trạng Thái Đồ Án (Enterprise Employee Portal)
 
-> **Cập nhật lần cuối:** 16/12/2026  
+> **Cập nhật lần cuối:** 17/12/2026  
 > **Dự án:** Cổng Thông Tin Nội Bộ Nhân Viên — Công ty TNHH Công nghiệp Fu Sheng (Việt Nam)  
 > **Tài liệu bắt buộc đọc đầu tiên cho phiên chat mới:**
 > 1. `AGENTS.md` (luật bắt buộc: 100% Semantic HTML5, không Tailwind, ES Modules, Sequelize ORM, không raw SQL trong business logic)
@@ -24,7 +24,7 @@
     - **Giai đoạn 1 (Critical/High Quick Wins):** Hoàn thành **5/5** (`SEC-01`, `SEC-02`, `SEC-03`, `SEC-05`, `SEC-06`).
     - **Giai đoạn 2 (Auth, Session & Data Privacy):** Hoàn thành **5/5** (`SEC-04`, `SEC-07`, `SEC-08`, `SEC-09`, `SEC-12`).
     - **Giai đoạn 3 (Infra, Docker, Nginx, CI/CD & Frontend Guards):** Hoàn thành **5/5** (`SEC-10`, `SEC-11`, `SEC-13`, `SEC-14`, `SEC-15`).
-    - **Giai đoạn 4 (Kiểm thử Pentest & Nghiệm thu Bảo mật):** Đã hoàn thành **3/5** (`first-time-password.test.js`, `jwtRevocation.test.js`, và `cors.test.js`).
+    - **Giai đoạn 4 (Kiểm thử Pentest & Nghiệm thu Bảo mật):** Đã hoàn thành **4/5** — 100% các bài automated security tests (`first-time-password.test.js`, `jwtRevocation.test.js`, `cors.test.js`, và `csvInjection.test.js`); chỉ còn bước quét nghiệm thu thực tế bằng OWASP ZAP / Burp Suite.
 
 ---
 

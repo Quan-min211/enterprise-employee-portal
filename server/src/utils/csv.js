@@ -8,7 +8,7 @@
  * Prefixing dangerous string values with a single quote (') forces spreadsheet engines
  * to treat the cell strictly as plain text while preserving numeric types untouched.
  */
-const FORMULA_TRIGGER_REGEX = /^(?:[\t\r]|[\t\r\n ]*[=+\-@])/;
+const FORMULA_TRIGGER_REGEX = /^(?:[\t\r]|\s*[=+\-@|])/;
 
 export const sanitizeCsvString = (raw) => {
   if (FORMULA_TRIGGER_REGEX.test(raw)) {
