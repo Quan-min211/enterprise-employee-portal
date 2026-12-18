@@ -97,7 +97,33 @@ export const isOriginAllowed = (origin, allowedOrigins) => {
   return allowedOrigins.includes(normalizedOrigin);
 };
 
-app.use(helmet());
+app.disable('x-powered-by');
+
+app.use(
+  helmet({
+    contentSecurityPolicy: {
+      useDefaults: false,
+      directives: {
+        defaultSrc: ["'none'"],
+        baseUri: ["'none'"],
+        formAction: ["'none'"],
+        frameAncestors: ["'none'"]
+      }
+    },
+    frameguard: { action: 'deny' },
+    hsts: { maxAge: 31536000, includeSubDomains: true },
+    referrerPolicy: { policy: 'strict-origin-when-cross-origin' }
+  })
+);
+
+// Prevent caching sensitive API responses & set Permissions-Policy (OWASP ZAP 10015, 10049, 10063)
+app.use('/api', (_req, res, next) => {
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+  res.setHeader('Pragma', 'no-cache');
+  next();
+});
+
 app.use(requestId);
 app.use(requestLogger);
 app.use(cors({
@@ -112,8 +138,8 @@ app.use(cors({
   allowedHeaders: ['Content-Type', 'Authorization', 'X-CSRF-Token', 'X-XSRF-Token', 'X-Request-Id'],
   exposedHeaders: ['X-CSRF-Token', 'X-XSRF-Token', 'X-Request-Id']
 }));
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
+app.use(express.json({ limit: '100kb' }));
+app.use(express.urlencoded({ extended: true, limit: '100kb' }));
 app.use(cookieParser());
 app.use('/api/auth/login', loginLimiter);
 app.use('/api', apiLimiter);

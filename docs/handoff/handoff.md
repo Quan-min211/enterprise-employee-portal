@@ -1,6 +1,6 @@
 # HANDOFF — Bàn Giao Trạng Thái Đồ Án (Enterprise Employee Portal)
 
-> **Cập nhật lần cuối:** 17/12/2026  
+> **Cập nhật lần cuối:** 18/12/2026  
 > **Dự án:** Cổng Thông Tin Nội Bộ Nhân Viên — Công ty TNHH Công nghiệp Fu Sheng (Việt Nam)  
 > **Tài liệu bắt buộc đọc đầu tiên cho phiên chat mới:**
 > 1. `AGENTS.md` (luật bắt buộc: 100% Semantic HTML5, không Tailwind, ES Modules, Sequelize ORM, không raw SQL trong business logic)
@@ -24,7 +24,7 @@
     - **Giai đoạn 1 (Critical/High Quick Wins):** Hoàn thành **5/5** (`SEC-01`, `SEC-02`, `SEC-03`, `SEC-05`, `SEC-06`).
     - **Giai đoạn 2 (Auth, Session & Data Privacy):** Hoàn thành **5/5** (`SEC-04`, `SEC-07`, `SEC-08`, `SEC-09`, `SEC-12`).
     - **Giai đoạn 3 (Infra, Docker, Nginx, CI/CD & Frontend Guards):** Hoàn thành **5/5** (`SEC-10`, `SEC-11`, `SEC-13`, `SEC-14`, `SEC-15`).
-    - **Giai đoạn 4 (Kiểm thử Pentest & Nghiệm thu Bảo mật):** Đã hoàn thành **4/5** — 100% các bài automated security tests (`first-time-password.test.js`, `jwtRevocation.test.js`, `cors.test.js`, và `csvInjection.test.js`); chỉ còn bước quét nghiệm thu thực tế bằng OWASP ZAP / Burp Suite.
+    - **Giai đoạn 4 (Kiểm thử Pentest & Nghiệm thu Bảo mật):** Hoàn thành **5/5** (`first-time-password.test.js`, `jwtRevocation.test.js`, `cors.test.js`, `csvInjection.test.js`, và cấu hình/kiểm thử nghiệm thu OWASP ZAP Baseline `security/zap-rules.tsv` + `security/run-zap-baseline.ps1` + `owaspZapBaseline.test.js`).
 
 ---
 
@@ -100,13 +100,15 @@
 - **[SEC-15] Tách biệt xử lý `401` / `403` trên Axios Client & hoàn thiện Route Guards Frontend (`must_change_password`, `/departments`, `/audit-logs`):**
   - Code: `client/src/api/axiosClient.js` (`handleApiResponseError`), `client/src/App.jsx` (`RequireRole`, `ProtectedLayout`)
   - Test: `client/src/tests/routeGuardsAndAxios.test.jsx`
+- **[Stage 4 — DAST / OWASP ZAP Baseline] Cứng hóa triệt để cảnh báo Medium/High & tự động hóa quét OWASP ZAP:**
+  - Code: `server/server.js` (strict `helmet` API CSP `default-src 'none'`, `frameguard: deny`, `Cache-Control: no-store`, `Permissions-Policy`, `100kb` JSON limit), `security/zap-rules.tsv`, `security/run-zap-baseline.ps1`
+  - Test: `server/src/tests/owaspZapBaseline.test.js`
 
 ---
 
 ## 3. Các Bước Tiếp Theo (Theo Thứ Tự Ưu Tiên)
 
-1. **Giai đoạn 4 — Nghiệm thu tổng thể:**
-   - Chạy full `npm run lint` + `npm test` trên cả `server` và `client`, rà soát checklist Giai đoạn 4 trong `docs/SECURITY_PENTEST_AUDIT.md` trước khi đóng gói báo cáo.
+1. **Trạng thái hoàn tất:** Toàn bộ **15/15 hạng mục (`SEC-01` → `SEC-15`)** và **5/5 bước nghiệm thu Giai đoạn 4** trong `docs/SECURITY_PENTEST_AUDIT.md` đã hoàn thành 100%. Sẵn sàng chạy full CI/CD và đóng gói báo cáo tổng kết thực tập / khóa luận.
 
 ---
 
