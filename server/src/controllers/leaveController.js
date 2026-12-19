@@ -23,39 +23,95 @@ const leaveInclude = [
   { model: User, as: 'approver', attributes: ['id', 'full_name'] }
 ];
 
+const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
+
 /**
- * Tính số ngày công thực tế giữa 2 ngày (loại trừ Chủ nhật, tính Thứ 7 = 0.5).
- * Nếu holidayDates được cung cấp, bỏ qua các ngày lễ.
+ * Parse chuỗi ngày 'YYYY-MM-DD' sang đối tượng Date ở mốc 00:00:00.000Z (chuẩn UTC tuyệt đối).
+ * Ngăn lỗi lệch lùi 1 ngày khi gọi toISOString() trên máy chủ đặt múi giờ UTC+7 (Asia/Ho_Chi_Minh)
+ * và chặn ngày không tồn tại trên lịch (VD: '2026-02-30' tự tràn sang tháng 3).
+ *
+ * @param {string} dateStr - YYYY-MM-DD
+ * @returns {Date | null}
+ */
+export const parseIsoDateUtc = (dateStr) => {
+  if (typeof dateStr !== 'string') {
+    return null;
+  }
+
+  const trimmed = dateStr.trim();
+  if (!ISO_DATE_PATTERN.test(trimmed)) {
+    return null;
+  }
+
+  const parsed = new Date(`${trimmed}T00:00:00.000Z`);
+  if (Number.isNaN(parsed.getTime())) {
+    return null;
+  }
+
+  if (parsed.toISOString().slice(0, 10) !== trimmed) {
+    return null;
+  }
+
+  return parsed;
+};
+
+/**
+ * Tính tổng số ngày lịch (bao gồm cả cuối tuần và ngày lễ) phục vụ đơn đăng ký Tăng ca (OT).
  *
  * @param {string} startDate - YYYY-MM-DD
  * @param {string} endDate   - YYYY-MM-DD
- * @param {Set<string>} [holidayDates] - Set of 'YYYY-MM-DD' strings
  * @returns {number}
  */
-export const calculateBusinessDays = (startDate, endDate, holidayDates = new Set()) => {
-  const start = new Date(`${startDate}T00:00:00`);
-  const end = new Date(`${endDate}T00:00:00`);
+export const calculateCalendarDays = (startDate, endDate) => {
+  const start = parseIsoDateUtc(startDate);
+  const end = parseIsoDateUtc(endDate);
 
-  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || start > end) {
+  if (!start || !end || start > end) {
     return 0;
   }
 
+  return Math.round((end.getTime() - start.getTime()) / MS_PER_DAY) + 1;
+};
+
+/**
+ * Tính số ngày công thực tế giữa 2 ngày theo chuẩn UTC (loại trừ Chủ nhật, tính Thứ 7 = 0.5).
+ * Nếu holidayDates được cung cấp, bỏ qua các ngày nghỉ lễ.
+ * Trả về chính xác 0 nếu toàn bộ khoảng ngày rơi vào Chủ nhật và/hoặc ngày nghỉ lễ.
+ *
+ * @param {string} startDate - YYYY-MM-DD
+ * @param {string} endDate   - YYYY-MM-DD
+ * @param {Set<string> | string[]} [holidayDates] - Set hoặc mảng chuỗi 'YYYY-MM-DD'
+ * @returns {number}
+ */
+export const calculateBusinessDays = (startDate, endDate, holidayDates = new Set()) => {
+  const start = parseIsoDateUtc(startDate);
+  const end = parseIsoDateUtc(endDate);
+
+  if (!start || !end || start > end) {
+    return 0;
+  }
+
+  const normalizedHolidays = holidayDates instanceof Set
+    ? holidayDates
+    : new Set(Array.isArray(holidayDates) ? holidayDates.map((d) => String(d).trim()) : []);
+
   let days = 0;
-  const cursor = new Date(start);
+  const cursor = new Date(start.getTime());
 
   while (cursor <= end) {
-    const dayOfWeek = cursor.getDay();
+    const dayOfWeek = cursor.getUTCDay();
     const dateStr = cursor.toISOString().slice(0, 10);
 
-    if (dayOfWeek !== 0 && !holidayDates.has(dateStr)) {
-      // Thứ 7 = nửa ngày, các ngày còn lại = 1 ngày
+    if (dayOfWeek !== 0 && !normalizedHolidays.has(dateStr)) {
+      // Thứ 7 = nửa ngày (0.5), Thứ 2 -> Thứ 6 = 1 ngày công
       days += dayOfWeek === 6 ? 0.5 : 1;
     }
 
-    cursor.setDate(cursor.getDate() + 1);
+    cursor.setUTCDate(cursor.getUTCDate() + 1);
   }
 
-  return days || 0.5;
+  return days;
 };
 
 /**
@@ -129,20 +185,37 @@ const buildLeaveFilters = async (req) => {
 export const createLeaveRequest = async (req, res, next) => {
   try {
     const { request_type = 'leave', leave_type, start_date, end_date, reason, ot_hours } = req.body;
+    const normalizedStartDate = String(start_date || '').trim().slice(0, 10);
+    const normalizedEndDate = String(end_date || '').trim().slice(0, 10);
+    const isOvertime = request_type === 'overtime';
 
-    // Lấy ngày lễ để tính chính xác
-    const holidayDates = await fetchHolidayDates(start_date, end_date);
-    const dayCount = calculateBusinessDays(start_date, end_date, holidayDates);
-
-    if (dayCount <= 0) {
-      return res.status(400).json({ success: false, message: 'Khoang thoi gian dang ky khong hop le hoac trung ngay le.' });
+    let dayCount = 0;
+    if (isOvertime) {
+      // Đơn tăng ca (OT) được phép đăng ký vào cả Chủ nhật và Ngày nghỉ lễ
+      dayCount = calculateCalendarDays(normalizedStartDate, normalizedEndDate);
+    } else {
+      // Đơn nghỉ phép chỉ tính ngày làm việc thực tế (loại trừ Chủ nhật & Ngày nghỉ lễ)
+      const holidayDates = await fetchHolidayDates(normalizedStartDate, normalizedEndDate);
+      dayCount = calculateBusinessDays(normalizedStartDate, normalizedEndDate, holidayDates);
     }
 
-    const effectiveLeaveType = request_type === 'overtime' ? 'overtime' : (leave_type || 'annual');
+    if (dayCount <= 0) {
+      return res.status(400).json({
+        success: false,
+        message: isOvertime
+          ? 'Khoảng thời gian đăng ký tăng ca không hợp lệ.'
+          : 'Khoảng thời gian đăng ký nghỉ phép không hợp lệ hoặc trùng hoàn toàn vào Chủ nhật / ngày nghỉ lễ.'
+      });
+    }
+
+    const effectiveLeaveType = isOvertime ? 'overtime' : (leave_type || 'annual');
 
     // Kiểm tra số dư phép nếu là nghỉ phép năm
-    if (request_type === 'leave' && effectiveLeaveType === 'annual') {
-      const requestYear = parseInt(String(start_date).slice(0, 4), 10) || new Date(start_date).getFullYear();
+    if (!isOvertime && effectiveLeaveType === 'annual') {
+      const parsedStart = parseIsoDateUtc(normalizedStartDate);
+      const requestYear = parsedStart
+        ? parsedStart.getUTCFullYear()
+        : (parseInt(normalizedStartDate.slice(0, 4), 10) || new Date().getUTCFullYear());
       const balance = await ensureBalance(req.user.id, requestYear);
 
       if (Number(balance.remaining_days) < dayCount) {
@@ -163,11 +236,11 @@ export const createLeaveRequest = async (req, res, next) => {
       user_id: req.user.id,
       request_type,
       leave_type: effectiveLeaveType,
-      start_date,
-      end_date,
+      start_date: normalizedStartDate,
+      end_date: normalizedEndDate,
       reason,
       day_count: dayCount,
-      ot_hours: request_type === 'overtime' ? (Number(ot_hours) || null) : null,
+      ot_hours: isOvertime ? (Number(ot_hours) || null) : null,
       status: 'pending'
     });
 
