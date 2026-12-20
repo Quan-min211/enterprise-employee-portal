@@ -1,0 +1,20 @@
+# OWASP ZAP Baseline Rule Thresholds — Enterprise Employee Portal (Stage 4 DAST Audit)
+# Format: <rule_id>\t<WARN|FAIL|INFO|IGNORE>\t<optional_note>
+# Strict policy: FAIL build/scan immediately on all Medium/High security findings.
+10010	WARN	Cookie No HttpOnly Flag (XSRF-TOKEN is intentionally JS-readable for Double-Submit CSRF; _csrf and token are strictly HttpOnly)
+10011	FAIL	Cookie Without Secure Flag (must be Secure over HTTPS staging/production)
+10015	FAIL	Re-examine Cache-control Directives
+10020	FAIL	Anti-clickjacking Header (X-Frame-Options: DENY)
+10021	FAIL	X-Content-Type-Options Header Missing (nosniff)
+10035	FAIL	Strict-Transport-Security Header Not Set
+10037	FAIL	Server Leaks Information via X-Powered-By
+10038	FAIL	Content Security Policy (CSP) Header Not Set
+10054	FAIL	Cookie without SameSite Attribute
+10055	FAIL	CSP: Wildcard Directive or Failure to Define Directive with No Fallback
+10063	FAIL	Permissions Policy Header Not Set
+10098	FAIL	Cross-Domain Misconfiguration (permissive CORS)
+10202	FAIL	Absence of Anti-CSRF Tokens
+40012	FAIL	Cross Site Scripting (Reflected)
+40014	FAIL	Cross Site Scripting (Persistent)
+40018	FAIL	SQL Injection
+90022	FAIL	Application Error Disclosure / Stack Trace Leak

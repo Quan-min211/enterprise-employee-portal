@@ -182,6 +182,83 @@ const buildLeaveFilters = async (req) => {
   return { where, include };
 };
 
+/**
+ * Tạo đối tượng lỗi nghiệp vụ có gắn sẵn HTTP response để tự động rollback Sequelize transaction
+ * và trả về JSON chuẩn mà không rơi vào nhánh lỗi 500.
+ */
+const createHttpAbort = (statusCode, payload) => {
+  const err = new Error(payload?.message || 'Business rule violation');
+  err.httpResponse = { statusCode, payload };
+  return err;
+};
+
+/**
+ * Tìm đơn nghỉ phép / OT đang hiệu lực (mặc định: pending hoặc approved) của cùng nhân viên
+ * bị trùng hoặc giao nhau với khoảng [startDate, endDate].
+ * Điều kiện giao nhau của 2 đoạn ngày đóng: existing.start_date <= endDate && existing.end_date >= startDate.
+ */
+export const findOverlappingLeaveRequest = async ({
+  userId,
+  requestType = 'leave',
+  startDate,
+  endDate,
+  statuses = ['pending', 'approved'],
+  excludeId = null,
+  transaction = null
+}) => {
+  const where = {
+    user_id: userId,
+    request_type: requestType,
+    status: { [Op.in]: statuses },
+    start_date: { [Op.lte]: endDate },
+    end_date: { [Op.gte]: startDate }
+  };
+
+  if (excludeId !== null) {
+    where.id = { [Op.ne]: excludeId };
+  }
+
+  return LeaveRequest.findOne({
+    where,
+    order: [['start_date', 'ASC'], ['id', 'ASC']],
+    ...(transaction ? { transaction } : {})
+  });
+};
+
+/**
+ * Tính tổng số ngày phép năm (leave + annual) đang ở trạng thái chờ duyệt (pending) trong năm của nhân viên
+ * để ngăn việc gửi cộng dồn nhiều đơn pending vượt quá remaining_days.
+ */
+export const calculatePendingAnnualDays = async (
+  userId,
+  year,
+  { excludeId = null, transaction = null } = {}
+) => {
+  const where = {
+    user_id: userId,
+    request_type: 'leave',
+    leave_type: 'annual',
+    status: 'pending',
+    start_date: {
+      [Op.gte]: `${year}-01-01`,
+      [Op.lte]: `${year}-12-31`
+    }
+  };
+
+  if (excludeId !== null) {
+    where.id = { [Op.ne]: excludeId };
+  }
+
+  const pendingRequests = await LeaveRequest.findAll({
+    where,
+    attributes: ['id', 'day_count'],
+    ...(transaction ? { transaction } : {})
+  });
+
+  const total = pendingRequests.reduce((sum, item) => sum + (Number(item.day_count) || 0), 0);
+  return Number(total.toFixed(2));
+};
+
 export const createLeaveRequest = async (req, res, next) => {
   try {
     const { request_type = 'leave', leave_type, start_date, end_date, reason, ot_hours } = req.body;
@@ -209,39 +286,92 @@ export const createLeaveRequest = async (req, res, next) => {
     }
 
     const effectiveLeaveType = isOvertime ? 'overtime' : (leave_type || 'annual');
+    const parsedStart = parseIsoDateUtc(normalizedStartDate);
+    const requestYear = parsedStart
+      ? parsedStart.getUTCFullYear()
+      : (parseInt(normalizedStartDate.slice(0, 4), 10) || new Date().getUTCFullYear());
 
-    // Kiểm tra số dư phép nếu là nghỉ phép năm
-    if (!isOvertime && effectiveLeaveType === 'annual') {
-      const parsedStart = parseIsoDateUtc(normalizedStartDate);
-      const requestYear = parsedStart
-        ? parsedStart.getUTCFullYear()
-        : (parseInt(normalizedStartDate.slice(0, 4), 10) || new Date().getUTCFullYear());
-      const balance = await ensureBalance(req.user.id, requestYear);
+    const request = await sequelize.transaction(async (t) => {
+      // Khóa dòng User của người nộp đơn để tuần tự hóa các request nộp đơn đồng thời (chống race condition)
+      await User.findByPk(req.user.id, {
+        attributes: ['id'],
+        transaction: t,
+        lock: t.LOCK.UPDATE
+      });
 
-      if (Number(balance.remaining_days) < dayCount) {
-        return res.status(400).json({
+      // 1. Chặn nộp trùng hoặc chồng lấn khoảng ngày với đơn đang chờ duyệt / đã duyệt cùng loại
+      const overlappingRequest = await findOverlappingLeaveRequest({
+        userId: req.user.id,
+        requestType: request_type,
+        startDate: normalizedStartDate,
+        endDate: normalizedEndDate,
+        statuses: ['pending', 'approved'],
+        transaction: t
+      });
+
+      if (overlappingRequest) {
+        throw createHttpAbort(409, {
           success: false,
-          message: `Số ngày phép yêu cầu (${dayCount} ngày) vượt quá số ngày phép còn lại (${Number(balance.remaining_days)} ngày).`,
-          balance: {
-            year: balance.year,
-            annual_entitlement: Number(balance.annual_entitlement),
-            used_days: Number(balance.used_days),
-            remaining_days: Number(balance.remaining_days)
+          code: 'LEAVE_DATE_OVERLAP',
+          message: isOvertime
+            ? `Bạn đã có đơn đăng ký tăng ca (#${overlappingRequest.id}: ${overlappingRequest.start_date} đến ${overlappingRequest.end_date}) trùng với khoảng thời gian này.`
+            : `Bạn đã có đơn nghỉ phép (#${overlappingRequest.id}: ${overlappingRequest.start_date} đến ${overlappingRequest.end_date}) đang chờ duyệt hoặc đã duyệt trùng với khoảng thời gian này.`,
+          conflict: {
+            id: overlappingRequest.id,
+            request_type: overlappingRequest.request_type,
+            leave_type: overlappingRequest.leave_type,
+            start_date: overlappingRequest.start_date,
+            end_date: overlappingRequest.end_date,
+            status: overlappingRequest.status
           }
         });
       }
-    }
 
-    const request = await LeaveRequest.create({
-      user_id: req.user.id,
-      request_type,
-      leave_type: effectiveLeaveType,
-      start_date: normalizedStartDate,
-      end_date: normalizedEndDate,
-      reason,
-      day_count: dayCount,
-      ot_hours: isOvertime ? (Number(ot_hours) || null) : null,
-      status: 'pending'
+      // 2. Kiểm tra quỹ phép năm khả dụng (trừ đi cả số ngày của các đơn annual đang pending)
+      if (!isOvertime && effectiveLeaveType === 'annual') {
+        const balance = await ensureBalance(req.user.id, requestYear, { transaction: t });
+        const pendingDays = await calculatePendingAnnualDays(req.user.id, requestYear, {
+          transaction: t
+        });
+        const remainingDays = Number(balance.remaining_days) || 0;
+        const availableDays = Math.max(0, Number((remainingDays - pendingDays).toFixed(2)));
+        const totalRequestedWithPending = Number((pendingDays + dayCount).toFixed(2));
+
+        if (totalRequestedWithPending > remainingDays) {
+          const message = pendingDays > 0
+            ? `Số ngày phép yêu cầu (${dayCount} ngày) cộng với số ngày đang chờ duyệt (${pendingDays} ngày) vượt quá số ngày phép còn lại (${remainingDays} ngày; khả dụng: ${availableDays} ngày).`
+            : `Số ngày phép yêu cầu (${dayCount} ngày) vượt quá số ngày phép còn lại (${remainingDays} ngày).`;
+
+          throw createHttpAbort(400, {
+            success: false,
+            code: 'INSUFFICIENT_LEAVE_BALANCE',
+            message,
+            balance: {
+              year: balance.year,
+              annual_entitlement: Number(balance.annual_entitlement),
+              used_days: Number(balance.used_days),
+              remaining_days: remainingDays,
+              pending_days: pendingDays,
+              available_days: availableDays
+            }
+          });
+        }
+      }
+
+      return LeaveRequest.create(
+        {
+          user_id: req.user.id,
+          request_type,
+          leave_type: effectiveLeaveType,
+          start_date: normalizedStartDate,
+          end_date: normalizedEndDate,
+          reason,
+          day_count: dayCount,
+          ot_hours: isOvertime ? (Number(ot_hours) || null) : null,
+          status: 'pending'
+        },
+        { transaction: t }
+      );
     });
 
     await writeAuditLog({
@@ -264,6 +394,9 @@ export const createLeaveRequest = async (req, res, next) => {
       request
     });
   } catch (error) {
+    if (error?.httpResponse) {
+      return res.status(error.httpResponse.statusCode).json(error.httpResponse.payload);
+    }
     next(error);
   }
 };
@@ -361,9 +494,41 @@ export const updateLeaveStatus = async (req, res, next) => {
     let updatedBalance = null;
 
     await sequelize.transaction(async (t) => {
-      // Khi duyệt đơn nghỉ phép năm: tự động trừ số ngày phép trong LeaveBalance
+      if (status === 'approved') {
+        // Kiểm tra lại chống duyệt trùng khoảng ngày với một đơn khác đã approved trước đó
+        const approvedOverlap = await findOverlappingLeaveRequest({
+          userId: request.user_id,
+          requestType: request.request_type,
+          startDate: String(request.start_date).slice(0, 10),
+          endDate: String(request.end_date).slice(0, 10),
+          statuses: ['approved'],
+          excludeId: request.id,
+          transaction: t
+        });
+
+        if (approvedOverlap) {
+          throw createHttpAbort(409, {
+            success: false,
+            code: 'LEAVE_DATE_OVERLAP',
+            message: `Không thể duyệt đơn: Nhân viên đã có đơn #${approvedOverlap.id} (${approvedOverlap.start_date} đến ${approvedOverlap.end_date}) được duyệt trùng khoảng thời gian này.`,
+            conflict: {
+              id: approvedOverlap.id,
+              request_type: approvedOverlap.request_type,
+              leave_type: approvedOverlap.leave_type,
+              start_date: approvedOverlap.start_date,
+              end_date: approvedOverlap.end_date,
+              status: approvedOverlap.status
+            }
+          });
+        }
+      }
+
+      // Khi duyệt đơn nghỉ phép năm: khóa dòng LeaveBalance, kiểm tra lại số dư và trừ phép an toàn
       if (status === 'approved' && request.request_type === 'leave' && request.leave_type === 'annual') {
-        const requestYear = parseInt(String(request.start_date).slice(0, 4), 10) || new Date(request.start_date).getFullYear();
+        const parsedReqStart = parseIsoDateUtc(String(request.start_date).slice(0, 10));
+        const requestYear = parsedReqStart
+          ? parsedReqStart.getUTCFullYear()
+          : (parseInt(String(request.start_date).slice(0, 4), 10) || new Date().getUTCFullYear());
         let balance = await LeaveBalance.findOne({
           where: { user_id: request.user_id, year: requestYear },
           transaction: t,
@@ -385,8 +550,22 @@ export const updateLeaveStatus = async (req, res, next) => {
         const currentUsed = Number(balance.used_days) || 0;
         const currentRemaining = Number(balance.remaining_days) || 0;
 
+        if (currentRemaining < days) {
+          throw createHttpAbort(400, {
+            success: false,
+            code: 'INSUFFICIENT_LEAVE_BALANCE',
+            message: `Không thể duyệt đơn: Số ngày phép của đơn (${days} ngày) vượt quá quỹ phép năm còn lại của nhân viên (${currentRemaining} ngày).`,
+            balance: {
+              year: balance.year,
+              annual_entitlement: Number(balance.annual_entitlement),
+              used_days: currentUsed,
+              remaining_days: currentRemaining
+            }
+          });
+        }
+
         balance.used_days = Number((currentUsed + days).toFixed(2));
-        balance.remaining_days = Math.max(0, Number((currentRemaining - days).toFixed(2)));
+        balance.remaining_days = Number((currentRemaining - days).toFixed(2));
         await balance.save({ transaction: t });
         updatedBalance = balance;
       }
@@ -429,6 +608,9 @@ export const updateLeaveStatus = async (req, res, next) => {
       ...(updatedBalance ? { balance: updatedBalance } : {})
     });
   } catch (error) {
+    if (error?.httpResponse) {
+      return res.status(error.httpResponse.statusCode).json(error.httpResponse.payload);
+    }
     next(error);
   }
 };

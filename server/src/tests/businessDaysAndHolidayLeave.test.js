@@ -14,6 +14,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import request from 'supertest';
 import jwt from 'jsonwebtoken';
 import app from '../../server.js';
+import { sequelize } from '../config/database.js';
 import { AuditLog, Holiday, LeaveBalance, LeaveRequest, User } from '../models/index.js';
 import {
   calculateBusinessDays,
@@ -141,6 +142,13 @@ describe('IMP-01 HTTP Route Tests — POST /api/leaves on Sundays & Public Holid
       },
       false
     ]);
+
+    vi.spyOn(sequelize, 'transaction').mockImplementation(async (callback) =>
+      callback({ LOCK: { UPDATE: 'UPDATE' } })
+    );
+
+    vi.spyOn(LeaveRequest, 'findOne').mockResolvedValue(null);
+    vi.spyOn(LeaveRequest, 'findAll').mockResolvedValue([]);
 
     vi.spyOn(LeaveRequest, 'create').mockImplementation(async (payload) => ({
       id: 9001,
