@@ -116,7 +116,7 @@ export default function LeaveRequests() {
       const res = await leavesApi.getLogs(request.id);
       setLogs(res.logs || []);
     } catch (err) {
-      pushToast({ type: 'error', message: err.message || 'Không thể tải lịch sử đơn.' });
+      pushToast(err.message || 'Không thể tải lịch sử phê duyệt.', 'error');
     } finally {
       setLoadingLogs(false);
     }
