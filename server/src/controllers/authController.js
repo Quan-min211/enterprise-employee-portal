@@ -14,6 +14,42 @@ const INVALID_CREDENTIALS_MESSAGE = 'Email hoac mat khau khong chinh xac.';
 // Dummy hash equalizes bcrypt CPU time when email does not exist (prevents timing enumeration)
 const DUMMY_PASSWORD_HASH = bcrypt.hashSync('DummyAntiTimingEnumeration@2026!', 10);
 
+const EMAIL_IDENTIFIER_PATTERN = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
+const EMPLOYEE_CODE_IDENTIFIER_PATTERN = /^[A-Za-z0-9_-]{3,30}$/;
+
+/**
+ * Phân tích và chuẩn hóa định danh đăng nhập:
+ * - Nếu chứa '@': kiểm tra định dạng Email và chuẩn hóa chữ thường (lowercase).
+ * - Nếu không chứa '@': kiểm tra định dạng Mã nhân viên (VD: FSV-ADM-001, EMP001) và chuẩn hóa chữ hoa (UPPERCASE).
+ * Trả về null nếu chuỗi rỗng hoặc sai định dạng (chặn ký tự đại diện SQL %, khoảng trắng, payload lạ).
+ *
+ * @param {string} rawInput
+ * @returns {{ field: 'email' | 'employee_code', value: string } | null}
+ */
+export const parseLoginIdentifier = (rawInput) => {
+  if (typeof rawInput !== 'string') {
+    return null;
+  }
+
+  const trimmed = rawInput.trim();
+  if (trimmed.length === 0 || trimmed.length > 100) {
+    return null;
+  }
+
+  if (trimmed.includes('@')) {
+    if (!EMAIL_IDENTIFIER_PATTERN.test(trimmed)) {
+      return null;
+    }
+    return { field: 'email', value: trimmed.toLowerCase() };
+  }
+
+  if (!EMPLOYEE_CODE_IDENTIFIER_PATTERN.test(trimmed)) {
+    return null;
+  }
+
+  return { field: 'employee_code', value: trimmed.toUpperCase() };
+};
+
 export const login = async (req, res, next) => {
   try {
     if (!process.env.JWT_SECRET) {
@@ -25,13 +61,23 @@ export const login = async (req, res, next) => {
       });
     }
 
-    const { email, password } = req.body;
+    const { email, identifier, password } = req.body;
+    const parsedIdentifier = parseLoginIdentifier(identifier ?? email);
     const maxFailedAttempts = parseInt(process.env.AUTH_MAX_FAILED_ATTEMPTS, 10) || 5;
     const lockoutMinutes = parseInt(process.env.AUTH_LOCKOUT_MINUTES, 10) || 15;
     const lockoutMs = lockoutMinutes * 60 * 1000;
 
+    if (!parsedIdentifier) {
+      await bcrypt.compare(String(password || ''), DUMMY_PASSWORD_HASH);
+      return res.status(401).json({
+        success: false,
+        code: 'INVALID_CREDENTIALS',
+        message: INVALID_CREDENTIALS_MESSAGE
+      });
+    }
+
     const user = await User.findOne({
-      where: { email },
+      where: { [parsedIdentifier.field]: parsedIdentifier.value },
       include: [{ model: Department, as: 'department', attributes: ['id', 'name', 'code'] }]
     });
 
@@ -175,7 +221,11 @@ export const login = async (req, res, next) => {
       action: 'auth.login',
       entityType: 'user',
       entityId: user.id,
-      details: { email: user.email }
+      details: {
+        email: user.email,
+        employee_code: user.employee_code,
+        login_via: parsedIdentifier.field
+      }
     });
 
     res.status(200).json({

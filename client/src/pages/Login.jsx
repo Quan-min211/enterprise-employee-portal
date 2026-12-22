@@ -33,7 +33,7 @@ export default function Login() {
     setLoading(true);
 
     try {
-      await login(email, password);
+      await login(email.trim(), password);
       navigate('/');
     } catch (err) {
       setError(err.message || 'Đăng nhập thất bại.');
@@ -109,9 +109,12 @@ export default function Login() {
                   <Mail size={18} className="field-icon" aria-hidden="true" />
                   <input
                     id="email"
-                    type="email"
+                    type="text"
                     required
-                    placeholder="ten.nv@fusheng.com.vn"
+                    maxLength={100}
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    placeholder="ten.nv@fusheng.com.vn hoặc FSV-ADM-001"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     autoComplete="username"
@@ -197,7 +200,8 @@ export default function Login() {
                 <strong>Tài khoản mặc định thử nghiệm:</strong>
               </header>
               <p className="demo-creds">
-                <code>admin@fusheng.com.vn</code> &bull; <code>Admin@123</code>
+                <code>admin@fusheng.com.vn</code> / <code>FSV-ADM-001</code> &bull;{' '}
+                <code>Admin@123</code>
               </p>
             </aside>
             <p className="login-legal-copy">
