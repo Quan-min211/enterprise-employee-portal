@@ -49,6 +49,7 @@ const emptyFormData = {
   leave_type: 'annual',
   start_date: '',
   end_date: '',
+  ot_hours: '',
   reason: ''
 };
 
@@ -186,9 +187,31 @@ export default function LeaveRequests() {
 
   const handleCreate = async (e) => {
     e.preventDefault();
+    const isOvertime = formData.request_type === 'overtime';
+    const parsedOtHours = Number(formData.ot_hours);
+
+    if (
+      isOvertime &&
+      (String(formData.ot_hours).trim() === '' ||
+        !Number.isFinite(parsedOtHours) ||
+        parsedOtHours < 0.5 ||
+        parsedOtHours > 24)
+    ) {
+      pushToast('Số giờ tăng ca phải nằm trong khoảng từ 0.5 đến 24 giờ.', 'error');
+      return;
+    }
+
     setSubmitting(true);
     try {
-      await leavesApi.create(formData);
+      const payload = {
+        request_type: formData.request_type,
+        leave_type: isOvertime ? 'overtime' : formData.leave_type,
+        start_date: formData.start_date,
+        end_date: formData.end_date,
+        reason: formData.reason,
+        ...(isOvertime ? { ot_hours: parsedOtHours } : {})
+      };
+      await leavesApi.create(payload);
       setShowCreateModal(false);
       setFormData(emptyFormData);
       pushToast('Gửi đơn đề xuất thành công.', 'success');
@@ -498,11 +521,16 @@ export default function LeaveRequests() {
                   </td>
                   <td data-label="Số ngày">
                     <strong>{Number(request.day_count || 0)}</strong> ngày
-                    {request.ot_hours && (
-                      <small className="muted" style={{ display: 'block' }}>
-                        {Number(request.ot_hours)} giờ OT
-                      </small>
-                    )}
+                    {request.ot_hours !== null &&
+                      request.ot_hours !== undefined &&
+                      Number(request.ot_hours) > 0 && (
+                        <>
+                          <br />
+                          <mark className="badge badge-normal">
+                            {Number(request.ot_hours)} giờ OT
+                          </mark>
+                        </>
+                      )}
                   </td>
                   <td data-label="Lý do">
                     <p className="table-reason-text">{request.reason}</p>
@@ -599,34 +627,56 @@ export default function LeaveRequests() {
                 <select
                   id="req-type-input"
                   value={formData.request_type}
-                  onChange={(e) =>
+                  onChange={(e) => {
+                    const nextRequestType = e.target.value;
                     setFormData({
                       ...formData,
-                      request_type: e.target.value,
-                      leave_type: e.target.value === 'overtime' ? 'overtime' : 'annual'
-                    })
-                  }
+                      request_type: nextRequestType,
+                      leave_type: nextRequestType === 'overtime' ? 'overtime' : 'annual',
+                      ot_hours: nextRequestType === 'overtime' ? formData.ot_hours : ''
+                    });
+                  }}
                 >
                   <option value="leave">Nghỉ phép</option>
                   <option value="overtime">Làm thêm giờ (OT)</option>
                 </select>
               </p>
 
-              <p className="field-group">
-                <label htmlFor="leave-type-input">Loại phép</label>
-                <select
-                  id="leave-type-input"
-                  value={formData.leave_type}
-                  disabled={formData.request_type === 'overtime'}
-                  onChange={(e) => setFormData({ ...formData, leave_type: e.target.value })}
-                >
-                  <option value="annual">Phép năm</option>
-                  <option value="sick">Nghỉ ốm / Khám bệnh</option>
-                  <option value="unpaid">Nghỉ không lương</option>
-                  <option value="other">Lý do khác</option>
-                  <option value="overtime">Làm thêm giờ (OT)</option>
-                </select>
-              </p>
+              {formData.request_type === 'overtime' ? (
+                <p className="field-group">
+                  <label htmlFor="ot-hours-input">Số giờ tăng ca (0.5 – 24 giờ)</label>
+                  <input
+                    id="ot-hours-input"
+                    type="number"
+                    inputMode="decimal"
+                    min="0.5"
+                    max="24"
+                    step="0.5"
+                    required
+                    placeholder="VD: 2.5"
+                    aria-describedby="ot-hours-hint"
+                    value={formData.ot_hours}
+                    onChange={(e) => setFormData({ ...formData, ot_hours: e.target.value })}
+                  />
+                  <small id="ot-hours-hint" className="muted">
+                    Nhập từ 0.5 đến 24 giờ (bước nhảy 0.5 giờ).
+                  </small>
+                </p>
+              ) : (
+                <p className="field-group">
+                  <label htmlFor="leave-type-input">Loại phép</label>
+                  <select
+                    id="leave-type-input"
+                    value={formData.leave_type}
+                    onChange={(e) => setFormData({ ...formData, leave_type: e.target.value })}
+                  >
+                    <option value="annual">Phép năm</option>
+                    <option value="sick">Nghỉ ốm / Khám bệnh</option>
+                    <option value="unpaid">Nghỉ không lương</option>
+                    <option value="other">Lý do khác</option>
+                  </select>
+                </p>
+              )}
 
               <p className="field-group">
                 <label htmlFor="start-date-input">Từ ngày</label>
@@ -645,6 +695,7 @@ export default function LeaveRequests() {
                   id="end-date-input"
                   type="date"
                   required
+                  min={formData.start_date || undefined}
                   value={formData.end_date}
                   onChange={(e) => setFormData({ ...formData, end_date: e.target.value })}
                 />
@@ -733,7 +784,11 @@ export default function LeaveRequests() {
             </h2>
             <p>
               Người nộp: <strong>{selectedLogRequest?.applicant?.full_name || 'N/A'}</strong> &bull; Loại:{' '}
-              <strong>{selectedLogRequest?.request_type === 'overtime' ? 'Tăng ca' : (leaveLabels[selectedLogRequest?.leave_type] || 'Nghỉ phép')}</strong>
+              <strong>
+                {selectedLogRequest?.request_type === 'overtime'
+                  ? `Tăng ca${selectedLogRequest?.ot_hours ? ` (${Number(selectedLogRequest.ot_hours)} giờ)` : ''}`
+                  : (leaveLabels[selectedLogRequest?.leave_type] || 'Nghỉ phép')}
+              </strong>
             </p>
           </hgroup>
         </header>
