@@ -1,21 +1,94 @@
+import { Op } from 'sequelize';
 import { Announcement, User } from '../models/index.js';
 import { writeAuditLog } from '../utils/auditLogger.js';
 
+/**
+ * Lấy chuỗi ngày hiện tại định dạng 'YYYY-MM-DD' theo múi giờ nghiệp vụ (mặc định: Asia/Ho_Chi_Minh).
+ */
+export const getCurrentDateString = (
+  now = new Date(),
+  timeZone = process.env.APP_TIMEZONE || 'Asia/Ho_Chi_Minh'
+) => {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit'
+  }).formatToParts(now);
+
+  const year = parts.find((p) => p.type === 'year')?.value;
+  const month = parts.find((p) => p.type === 'month')?.value;
+  const day = parts.find((p) => p.type === 'day')?.value;
+  return `${year}-${month}-${day}`;
+};
+
+const extractDatePrefix = (value) => {
+  if (!value) return null;
+  if (value instanceof Date) {
+    return Number.isNaN(value.getTime()) ? null : value.toISOString().slice(0, 10);
+  }
+  const str = String(value).trim();
+  return str.length >= 10 ? str.slice(0, 10) : null;
+};
+
+/**
+ * Kiểm tra thông báo đã hết hạn hay chưa theo quy tắc `expires_at < CURDATE()`
+ * (thông báo có ngày hết hạn bằng đúng hôm nay vẫn còn hiệu lực đến hết ngày).
+ */
+export const isAnnouncementExpired = (
+  expiresAt,
+  referenceDateStr = getCurrentDateString()
+) => {
+  const expiresDateStr = extractDatePrefix(expiresAt);
+  if (!expiresDateStr) {
+    return false;
+  }
+  return expiresDateStr < referenceDateStr;
+};
+
+/**
+ * Xây dựng điều kiện Sequelize `where` chỉ lấy thông báo đang phát hành và chưa hết hạn.
+ */
+export const buildActiveAnnouncementWhere = (
+  referenceDateStr = getCurrentDateString()
+) => ({
+  status: 'published',
+  [Op.or]: [
+    { expires_at: null },
+    { expires_at: { [Op.gte]: new Date(`${referenceDateStr}T00:00:00.000Z`) } }
+  ]
+});
+
 export const getAnnouncements = async (req, res, next) => {
   try {
+    const todayDateStr = getCurrentDateString();
+    const isAdmin = req.user?.role === 'admin';
+    const includeExpired =
+      isAdmin &&
+      ['true', '1'].includes(String(req.query.include_expired || '').toLowerCase());
+
     const where = {};
 
     if (req.query.priority) {
       where.priority = req.query.priority;
     }
 
-    if (req.query.status) {
+    if (req.query.status && isAdmin) {
       where.status = req.query.status;
+    } else if (!includeExpired) {
+      where.status = req.query.status || 'published';
+    }
+
+    if (!includeExpired) {
+      where[Op.or] = [
+        { expires_at: null },
+        { expires_at: { [Op.gte]: new Date(`${todayDateStr}T00:00:00.000Z`) } }
+      ];
     }
 
     const page = Math.max(Number(req.query.page) || 1, 1);
     const limit = Math.min(Math.max(Number(req.query.limit) || 10, 1), 50);
-    const { count, rows: announcements } = await Announcement.findAndCountAll({
+    const { count, rows } = await Announcement.findAndCountAll({
       where,
       include: [
         { model: User, as: 'author', attributes: ['id', 'full_name', 'role'] }
@@ -25,7 +98,21 @@ export const getAnnouncements = async (req, res, next) => {
       offset: (page - 1) * limit
     });
 
-    res.status(200).json({ success: true, total: count, page, totalPages: Math.ceil(count / limit), announcements });
+    const announcements = rows.map((item) => {
+      const plain = typeof item.toJSON === 'function' ? item.toJSON() : { ...item };
+      return {
+        ...plain,
+        is_expired: isAnnouncementExpired(plain.expires_at, todayDateStr)
+      };
+    });
+
+    res.status(200).json({
+      success: true,
+      total: count,
+      page,
+      totalPages: Math.ceil(count / limit),
+      announcements
+    });
   } catch (error) {
     next(error);
   }

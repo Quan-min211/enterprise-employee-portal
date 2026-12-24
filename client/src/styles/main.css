@@ -3458,6 +3458,28 @@ figure.status-chart,
   margin-right: var(--space-1);
 }
 
+/* Expired Announcement Visual State (Admin View) */
+.announcement-meta {
+  margin: 0;
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+
+.announcement-badges {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.announcement-card.announcement-expired {
+  border-style: dashed;
+  background-color: var(--ground);
+  opacity: 0.88;
+}
+
+
 
 
 

@@ -13,6 +13,7 @@ router.get(
   [
     query('priority').optional().isIn(['normal', 'important', 'urgent']).withMessage('Muc uu tien khong hop le.'),
     query('status').optional().isIn(['published', 'archived']).withMessage('Trang thai thong bao khong hop le.'),
+    query('include_expired').optional().isIn(['true', 'false', '1', '0']).withMessage('Tham so include_expired khong hop le.'),
     query('page').optional().isInt({ min: 1 }).withMessage('Trang khong hop le.'),
     query('limit').optional().isInt({ min: 1, max: 50 }).withMessage('Gioi han tu 1 den 50.')
   ],

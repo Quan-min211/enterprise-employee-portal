@@ -9,6 +9,7 @@ import {
   AuditLog
 } from '../models/index.js';
 import { getManagedDepartmentIds, getPrimaryManagedDepartmentId } from '../utils/departmentScope.js';
+import { buildActiveAnnouncementWhere } from './announcementController.js';
 
 const buildScopedLeaveInclude = async (req) => {
   if (req.user.role !== 'manager') return [];
@@ -72,6 +73,7 @@ export const getDashboardSummary = async (req, res, next) => {
       LeaveRequest.count({ where: { ...leaveWhere, status: 'rejected' }, include: scopedInclude }),
       LeaveRequest.count({ where: { ...leaveWhere, status: 'cancelled' }, include: scopedInclude }),
       Announcement.findAll({
+        where: buildActiveAnnouncementWhere(),
         limit: 3,
         include: [{ model: User, as: 'author', attributes: ['id', 'full_name', 'role'] }],
         order: [['created_at', 'DESC']]
@@ -107,9 +109,12 @@ export const getDashboardSummary = async (req, res, next) => {
         User.count({ where: { status: 'active', department_id: managerDeptId } }),
         // Thông tin phòng ban
         Department.findByPk(managerDeptId, { attributes: ['id', 'name', 'code', 'description'] }),
-        // Thông báo khẩn cấp + quan trọng (tối đa 5)
+        // Thông báo khẩn cấp + quan trọng còn hiệu lực (tối đa 5)
         Announcement.findAll({
-          where: { priority: { [Op.in]: ['urgent', 'important'] } },
+          where: {
+            ...buildActiveAnnouncementWhere(),
+            priority: { [Op.in]: ['urgent', 'important'] }
+          },
           limit: 5,
           include: [{ model: User, as: 'author', attributes: ['id', 'full_name'] }],
           order: [
