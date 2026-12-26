@@ -21,5 +21,5 @@ export const holidaysApi = {
   create: (payload) => axiosClient.post('/holidays', payload),
   update: (id, payload) => axiosClient.put(`/holidays/${id}`, payload),
   remove: (id) => axiosClient.delete(`/holidays/${id}`),
-  seedDefaults: () => axiosClient.post('/holidays/seed-defaults')
+  seedDefaults: (payload = {}) => axiosClient.post('/holidays/seed-defaults', payload)
 };

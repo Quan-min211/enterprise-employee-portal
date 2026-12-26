@@ -2,8 +2,8 @@ import { Op } from 'sequelize';
 import { Holiday } from '../models/index.js';
 import { writeAuditLog } from '../utils/auditLogger.js';
 
-// Ngày lễ Việt Nam mặc định (các ngày cố định theo pháp luật)
-const defaultVietnamHolidays = [
+// Ngày lễ Việt Nam mặc định năm 2026 (bao gồm Tết Âm lịch & Giỗ Tổ Hùng Vương 2026)
+const vietnamHolidays2026 = [
   { date: '2026-01-01', name: 'Tết Dương lịch', type: 'national' },
   { date: '2026-01-28', name: 'Tết Nguyên Đán (28 Tháng Chạp)', type: 'national' },
   { date: '2026-01-29', name: 'Tết Nguyên Đán (29 Tháng Chạp)', type: 'national' },
@@ -17,6 +17,36 @@ const defaultVietnamHolidays = [
   { date: '2026-05-01', name: 'Quốc tế Lao động', type: 'national' },
   { date: '2026-09-02', name: 'Ngày Quốc khánh nước CHXHCN Việt Nam', type: 'national' }
 ];
+
+// Ngày lễ Việt Nam năm 2027 (bao gồm Tết Đinh Mùi & Giỗ Tổ Hùng Vương 2027)
+const vietnamHolidays2027 = [
+  { date: '2027-01-01', name: 'Tết Dương lịch', type: 'national' },
+  { date: '2027-02-05', name: 'Tết Nguyên Đán (29 Tháng Chạp)', type: 'national' },
+  { date: '2027-02-06', name: 'Tết Nguyên Đán (Mùng 1)', type: 'national' },
+  { date: '2027-02-07', name: 'Tết Nguyên Đán (Mùng 2)', type: 'national' },
+  { date: '2027-02-08', name: 'Tết Nguyên Đán (Mùng 3)', type: 'national' },
+  { date: '2027-02-09', name: 'Tết Nguyên Đán (Mùng 4)', type: 'national' },
+  { date: '2027-04-16', name: 'Giỗ Tổ Hùng Vương (10/3 ÂL)', type: 'national' },
+  { date: '2027-04-30', name: 'Ngày Giải phóng miền Nam', type: 'national' },
+  { date: '2027-05-01', name: 'Quốc tế Lao động', type: 'national' },
+  { date: '2027-09-02', name: 'Ngày Quốc khánh nước CHXHCN Việt Nam', type: 'national' }
+];
+
+export const buildVietnamHolidaysForYear = (year = 2026) => {
+  const numericYear = Number(year) || 2026;
+  if (numericYear === 2026) {
+    return vietnamHolidays2026;
+  }
+  if (numericYear === 2027) {
+    return vietnamHolidays2027;
+  }
+  return [
+    { date: `${numericYear}-01-01`, name: 'Tết Dương lịch', type: 'national' },
+    { date: `${numericYear}-04-30`, name: 'Ngày Giải phóng miền Nam', type: 'national' },
+    { date: `${numericYear}-05-01`, name: 'Quốc tế Lao động', type: 'national' },
+    { date: `${numericYear}-09-02`, name: 'Ngày Quốc khánh nước CHXHCN Việt Nam', type: 'national' }
+  ];
+};
 
 export const getHolidays = async (req, res, next) => {
   try {
@@ -137,15 +167,17 @@ export const deleteHoliday = async (req, res, next) => {
 };
 
 /**
- * Seed ngày lễ mặc định Việt Nam cho năm hiện tại (admin only).
- * Gọi một lần khi setup ban đầu — idempotent (bỏ qua nếu đã có).
+ * Seed ngày lễ mặc định Việt Nam theo năm (mặc định: 2026 hoặc năm truyền vào) — admin only.
+ * Gọi nhiều lần hoàn toàn idempotent (bỏ qua ngày đã có, khôi phục ngày đã xóa mềm).
  */
 export const seedDefaultHolidays = async (req, res, next) => {
   try {
+    const requestedYear = Number(req.body?.year || req.query?.year) || 2026;
+    const templates = buildVietnamHolidaysForYear(requestedYear);
     let created = 0;
     let skipped = 0;
 
-    for (const h of defaultVietnamHolidays) {
+    for (const h of templates) {
       const existing = await Holiday.findOne({ where: { date: h.date }, paranoid: false });
       if (existing) {
         if (existing.deleted_at) {
@@ -160,9 +192,18 @@ export const seedDefaultHolidays = async (req, res, next) => {
       }
     }
 
+    await writeAuditLog({
+      req,
+      userId: req.user.id,
+      action: 'holiday.seed',
+      entityType: 'holiday',
+      details: { year: requestedYear, created, skipped }
+    });
+
     res.status(200).json({
       success: true,
-      message: `Da them ${created} ngay le, bo qua ${skipped} ngay da co.`,
+      year: requestedYear,
+      message: `Đã thêm ${created} ngày lễ năm ${requestedYear}, bỏ qua ${skipped} ngày đã có.`,
       created,
       skipped
     });

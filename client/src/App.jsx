@@ -18,6 +18,7 @@ const LeaveRequests = React.lazy(() => import('./pages/LeaveRequests'));
 const Announcements = React.lazy(() => import('./pages/Announcements'));
 const Profile       = React.lazy(() => import('./pages/Profile'));
 const Departments   = React.lazy(() => import('./pages/Departments'));
+const Holidays      = React.lazy(() => import('./pages/Holidays'));
 const InternshipPlan = React.lazy(() => import('./pages/InternshipPlan'));
 const AuditLogs     = React.lazy(() => import('./pages/AuditLogs'));
 
@@ -76,6 +77,7 @@ function DocumentTitle() {
       '/internship-plan': 'Kế hoạch thực tập',
       '/profile': 'Hồ sơ cá nhân',
       '/departments': 'Quản trị phòng ban',
+      '/holidays': 'Quản trị lịch nghỉ lễ',
       '/audit-logs': 'Nhật ký hệ thống'
     };
     document.title = `${titles[location.pathname] || 'Trang không tồn tại'} | Fu Sheng Portal`;
@@ -160,6 +162,14 @@ export function ProtectedLayout() {
                 element={
                   <RequireRole allowedRoles={['admin']}>
                     <Departments />
+                  </RequireRole>
+                }
+              />
+              <Route
+                path="/holidays"
+                element={
+                  <RequireRole allowedRoles={['admin']}>
+                    <Holidays />
                   </RequireRole>
                 }
               />

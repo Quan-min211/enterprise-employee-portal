@@ -41,6 +41,11 @@ router.post(
   '/seed-defaults',
   verifyToken,
   checkRole(['admin']),
+  [
+    body('year').optional().isInt({ min: 2020, max: 2100 }).withMessage('Nam khoi tao khong hop le.'),
+    query('year').optional().isInt({ min: 2020, max: 2100 }).withMessage('Nam khoi tao khong hop le.')
+  ],
+  validateRequest,
   seedDefaultHolidays
 );
 

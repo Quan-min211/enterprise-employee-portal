@@ -4,6 +4,7 @@ import {
   LayoutDashboard,
   Users,
   CalendarClock,
+  CalendarDays,
   Megaphone,
   BookOpen,
   ScrollText,
@@ -52,6 +53,7 @@ export default function Sidebar({ open = false, isOpen, onNavigate, onClose }) {
             category: 'QUẢN TRỊ HỆ THỐNG',
             items: [
               { to: '/departments', label: 'Quản trị phòng ban', icon: Building2 },
+              { to: '/holidays', label: 'Quản trị ngày lễ', icon: CalendarDays },
               { to: '/audit-logs', label: 'Nhật ký hệ thống', icon: ScrollText }
             ]
           }

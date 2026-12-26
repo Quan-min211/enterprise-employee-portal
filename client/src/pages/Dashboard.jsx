@@ -834,6 +834,11 @@ export default function Dashboard() {
               ) : (
                 <p className="muted">Không có ngày lễ sắp tới trong danh mục.</p>
               )}
+              <footer>
+                <Link to="/holidays" className="btn btn-primary compact-button">
+                  Quản trị lịch nghỉ lễ
+                </Link>
+              </footer>
             </article>
 
             {/* Card 3: Chính sách bảo mật */}
