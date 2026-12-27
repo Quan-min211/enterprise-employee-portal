@@ -6,11 +6,13 @@ import {
   Pencil,
   UserX,
   RefreshCw,
-  Download
+  Download,
+  SlidersHorizontal
 } from 'lucide-react';
 import { departmentsApi } from '../api/departmentsApi';
 import { employeesApi } from '../api/employeesApi';
 import ConfirmDialog from '../components/ConfirmDialog';
+import LeaveBalanceAdjustDialog from '../components/LeaveBalanceAdjustDialog';
 import Pagination from '../components/Pagination';
 import TableSkeleton, { EmptyState } from '../components/TableSkeleton';
 import { useAuth } from '../contexts/AuthContext';
@@ -192,6 +194,7 @@ export default function Employees() {
   const [editForm, setEditForm] = useState(emptyEmployeeForm);
   const [editingEmployee, setEditingEmployee] = useState(null);
   const [deactivateTarget, setDeactivateTarget] = useState(null);
+  const [balanceTarget, setBalanceTarget] = useState(null);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [fetchError, setFetchError] = useState('');
@@ -476,6 +479,24 @@ export default function Employees() {
                           Sửa
                         </button>
                       )}
+                      {isAdmin && (
+                        <button
+                          type="button"
+                          className="btn btn-secondary compact-button"
+                          onClick={() =>
+                            setBalanceTarget({
+                              userId: employee.id,
+                              fullName: employee.full_name,
+                              employeeCode: employee.employee_code,
+                              departmentName: employee.department?.name || 'Chưa phân bổ'
+                            })
+                          }
+                          aria-label={`Điều chỉnh quỹ phép của ${employee.full_name}`}
+                        >
+                          <SlidersHorizontal size={14} aria-hidden="true" />
+                          Quỹ phép
+                        </button>
+                      )}
                       {isAdmin && employee.id !== user?.id && (
                         <button
                           type="button"
@@ -536,6 +557,14 @@ export default function Employees() {
       </dialog>
 
       <ConfirmDialog open={Boolean(deactivateTarget)} title="Khóa tài khoản?" message={deactivateTarget ? `Tài khoản ${deactivateTarget.full_name} sẽ không thể đăng nhập.` : ''} confirmLabel="Khóa tài khoản" danger onConfirm={handleDeactivateEmployee} onCancel={() => setDeactivateTarget(null)} />
+
+      {isAdmin && (
+        <LeaveBalanceAdjustDialog
+          open={Boolean(balanceTarget)}
+          target={balanceTarget}
+          onClose={() => setBalanceTarget(null)}
+        />
+      )}
     </section>
   );
 }

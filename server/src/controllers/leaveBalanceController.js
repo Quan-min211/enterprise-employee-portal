@@ -48,6 +48,10 @@ export const getBalances = async (req, res, next) => {
       userWhere.department_id = Number(req.query.department_id);
     }
 
+    if (req.query.user_id) {
+      userWhere.id = Number(req.query.user_id);
+    }
+
     const users = await User.findAll({
       where: userWhere,
       attributes: ['id', 'full_name', 'employee_code', 'department_id'],
@@ -89,15 +93,28 @@ export const updateBalance = async (req, res, next) => {
 
     const balance = await ensureBalance(Number(userId), Number(year));
 
-    if (annual_entitlement !== undefined) {
-      balance.annual_entitlement = Number(annual_entitlement);
-    }
-    if (carried_over_days !== undefined) {
-      balance.carried_over_days = Number(carried_over_days);
+    const nextEntitlement =
+      annual_entitlement !== undefined
+        ? Number(Number(annual_entitlement).toFixed(2))
+        : Number(balance.annual_entitlement);
+    const nextCarriedOver =
+      carried_over_days !== undefined
+        ? Number(Number(carried_over_days).toFixed(2))
+        : Number(balance.carried_over_days);
+    const currentUsed = Number(balance.used_days) || 0;
+    const totalEntitled = Number((nextEntitlement + nextCarriedOver).toFixed(2));
+
+    if (totalEntitled < currentUsed) {
+      return res.status(400).json({
+        success: false,
+        code: 'INVALID_LEAVE_BALANCE',
+        message: `Tổng định mức phép năm và phép chuyển tiếp (${totalEntitled} ngày) không thể nhỏ hơn số ngày phép nhân viên đã sử dụng (${currentUsed} ngày).`
+      });
     }
 
-    // Tính lại remaining
-    balance.remaining_days = Number(balance.annual_entitlement) + Number(balance.carried_over_days) - Number(balance.used_days);
+    balance.annual_entitlement = nextEntitlement;
+    balance.carried_over_days = nextCarriedOver;
+    balance.remaining_days = Number((totalEntitled - currentUsed).toFixed(2));
     await balance.save();
 
     await writeAuditLog({

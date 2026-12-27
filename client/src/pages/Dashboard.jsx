@@ -7,12 +7,14 @@ import {
   CalendarClock,
   FilePlus,
   Clock,
-  Download
+  Download,
+  SlidersHorizontal
 } from 'lucide-react';
 import { dashboardApi } from '../api/dashboardApi';
 import { leaveBalancesApi } from '../api/leavesApi';
 import { departmentsApi } from '../api/departmentsApi';
 import { reportsApi } from '../api/reportsApi';
+import LeaveBalanceAdjustDialog from '../components/LeaveBalanceAdjustDialog';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
 
@@ -235,6 +237,7 @@ export default function Dashboard() {
   const [balanceData, setBalanceData] = useState(null);
   const [balanceLoading, setBalanceLoading] = useState(false);
   const [balanceViewMode, setBalanceViewMode] = useState('overview');
+  const [adjustBalanceTarget, setAdjustBalanceTarget] = useState(null);
 
   const handleBalanceFilterChange = async (
     newYear,
@@ -2252,6 +2255,7 @@ export default function Dashboard() {
                   <th scope="col">Còn lại</th>
                   <th scope="col">Tiến độ tiêu thụ</th>
                   <th scope="col">Trạng thái</th>
+                  {isAdmin && <th scope="col">Thao tác</th>}
                 </tr>
               </thead>
               <tbody>
@@ -2290,6 +2294,29 @@ export default function Dashboard() {
                         <mark className="badge badge-success">Bình thường</mark>
                       )}
                     </td>
+                    {isAdmin && (
+                      <td data-label="Thao tác">
+                        <button
+                          type="button"
+                          className="btn btn-secondary compact-button"
+                          onClick={() =>
+                            setAdjustBalanceTarget({
+                              userId: e.userId,
+                              fullName: e.fullName,
+                              employeeCode: e.employeeCode,
+                              departmentName: e.department?.name || 'Chưa phân bổ',
+                              annualEntitlement: e.annualEntitlement,
+                              carriedOverDays: e.carriedOverDays,
+                              usedDays: e.usedDays
+                            })
+                          }
+                          aria-label={`Điều chỉnh quỹ phép của ${e.fullName}`}
+                        >
+                          <SlidersHorizontal size={13} aria-hidden="true" />
+                          Điều chỉnh
+                        </button>
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>
@@ -2310,7 +2337,7 @@ export default function Dashboard() {
                   <td className="text-success">
                     <strong>{balanceData.totalRemainingDays} ngày</strong>
                   </td>
-                  <td colSpan={2}>
+                  <td colSpan={isAdmin ? 3 : 2}>
                     <strong className="text-success">
                       Trung bình đã dùng {balanceData.averageUtilizationRate}%
                     </strong>
@@ -2978,6 +3005,18 @@ export default function Dashboard() {
             </fieldset>
           </form>
         </dialog>
+      )}
+
+      {isAdmin && (
+        <LeaveBalanceAdjustDialog
+          open={Boolean(adjustBalanceTarget)}
+          target={adjustBalanceTarget}
+          initialYear={balanceStatsYear}
+          onClose={() => setAdjustBalanceTarget(null)}
+          onSaved={() =>
+            handleBalanceFilterChange(balanceStatsYear, balanceTier, balanceDeptId)
+          }
+        />
       )}
     </section>
   );
