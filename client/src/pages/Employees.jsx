@@ -17,6 +17,11 @@ import Pagination from '../components/Pagination';
 import TableSkeleton, { EmptyState } from '../components/TableSkeleton';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
+import {
+  WORK_SHIFT_LABELS,
+  WORK_SHIFT_OPTIONS,
+  WORK_SHIFT_SHORT_LABELS
+} from '../utils/shiftConstants';
 
 const emptyEmployeeForm = {
   employee_code: '',
@@ -25,6 +30,7 @@ const emptyEmployeeForm = {
   password: '',
   role: 'employee',
   position: '',
+  work_shift: 'office',
   phone: '',
   department_id: '',
   hire_date: '',
@@ -124,6 +130,21 @@ function EmployeeFormFields({ form, departments, isEditing, onChange }) {
       </p>
 
       <p className="field-group">
+        <label htmlFor={`${isEditing ? 'edit' : 'create'}-employee-shift`}>Ca làm việc</label>
+        <select
+          id={`${isEditing ? 'edit' : 'create'}-employee-shift`}
+          value={form.work_shift || 'office'}
+          onChange={(event) => onChange('work_shift', event.target.value)}
+        >
+          {WORK_SHIFT_OPTIONS.map((opt) => (
+            <option key={opt.value} value={opt.value}>
+              {opt.label}
+            </option>
+          ))}
+        </select>
+      </p>
+
+      <p className="field-group">
         <label htmlFor={`${isEditing ? 'edit' : 'create'}-employee-hire-date`}>Ngày vào làm</label>
         <input
           id={`${isEditing ? 'edit' : 'create'}-employee-hire-date`}
@@ -188,7 +209,7 @@ export default function Employees() {
   const editDialogRef = useRef(null);
   const [employees, setEmployees] = useState([]);
   const [departments, setDepartments] = useState([]);
-  const [filters, setFilters] = useState({ search: '', department_id: '' });
+  const [filters, setFilters] = useState({ search: '', department_id: '', work_shift: '' });
   const [selectedEmployee, setSelectedEmployee] = useState(null);
   const [employeeForm, setEmployeeForm] = useState(emptyEmployeeForm);
   const [editForm, setEditForm] = useState(emptyEmployeeForm);
@@ -222,6 +243,7 @@ export default function Employees() {
       const response = await employeesApi.list({
         search: nextFilters.search || undefined,
         department_id: nextFilters.department_id || undefined,
+        work_shift: nextFilters.work_shift || undefined,
         page: nextPage,
         limit: 10
       });
@@ -246,7 +268,7 @@ export default function Employees() {
   useEffect(() => {
     const timer = window.setTimeout(() => fetchEmployees(filters, 1), 350);
     return () => window.clearTimeout(timer);
-  }, [filters.search, filters.department_id]);
+  }, [filters.search, filters.department_id, filters.work_shift]);
 
   const updateCreateForm = (field, value) => setEmployeeForm((current) => ({ ...current, [field]: value }));
   const updateEditForm = (field, value) => setEditForm((current) => ({ ...current, [field]: value }));
@@ -262,6 +284,7 @@ export default function Employees() {
       const activeFilters = {};
       if (filters.search) activeFilters.search = filters.search;
       if (filters.department_id) activeFilters.department_id = filters.department_id;
+      if (filters.work_shift) activeFilters.work_shift = filters.work_shift;
       const blob = await employeesApi.exportCsv(activeFilters);
       const url = window.URL.createObjectURL(new Blob([blob], { type: 'text/csv;charset=utf-8;' }));
       const link = document.createElement('a');
@@ -319,7 +342,13 @@ export default function Employees() {
 
   const openEditEmployee = (employee) => {
     setEditingEmployee(employee);
-    setEditForm({ ...emptyEmployeeForm, ...employee, password: '', department_id: employee.department_id || '' });
+    setEditForm({
+      ...emptyEmployeeForm,
+      ...employee,
+      password: '',
+      department_id: employee.department_id || '',
+      work_shift: employee.work_shift || 'office'
+    });
   };
 
   const handleUpdateEmployee = async (event) => {
@@ -377,6 +406,19 @@ export default function Employees() {
             >
               <option value="">Tất cả phòng ban</option>
               {departments.map((department) => <option key={department.id} value={department.id}>{department.name}</option>)}
+            </select>
+            <label htmlFor="employee-shift-filter" className="visually-hidden">Lọc theo ca làm việc</label>
+            <select
+              id="employee-shift-filter"
+              value={filters.work_shift}
+              onChange={(event) => { setPage(1); setFilters((current) => ({ ...current, work_shift: event.target.value })); }}
+            >
+              <option value="">Tất cả ca</option>
+              {WORK_SHIFT_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.shortLabel}
+                </option>
+              ))}
             </select>
             <button type="submit" className="btn btn-primary">
               <Search size={15} aria-hidden="true" />
@@ -454,7 +496,17 @@ export default function Employees() {
                   <td data-label="Mã NV"><code>{employee.employee_code}</code></td>
                   <td data-label="Họ và tên"><strong>{employee.full_name}</strong></td>
                   <td data-label="Phòng ban">{employee.department?.name || 'Chưa phân bổ'}</td>
-                  <td data-label="Chức vụ">{employee.position || 'Nhân viên'}</td>
+                  <td data-label="Chức vụ">
+                    {employee.position || 'Nhân viên'}
+                    {employee.work_shift && (
+                      <>
+                        <br />
+                        <mark className="badge badge-subtle">
+                          {WORK_SHIFT_SHORT_LABELS[employee.work_shift] || employee.work_shift}
+                        </mark>
+                      </>
+                    )}
+                  </td>
                   <td data-label="Email"><a href={`mailto:${employee.email}`}>{employee.email}</a></td>
                   <td data-label="Điện thoại">{employee.phone || 'Chưa cập nhật'}</td>
                   <td data-label="Thao tác">
@@ -530,6 +582,7 @@ export default function Employees() {
           </header>
           <dl className="detail-list">
             <dt>Phòng ban</dt><dd>{selectedEmployee.department?.name || 'Chưa phân bổ'}</dd>
+            <dt>Ca làm việc</dt><dd>{WORK_SHIFT_LABELS[selectedEmployee.work_shift] || WORK_SHIFT_LABELS.office}</dd>
             <dt>Email</dt><dd><a href={`mailto:${selectedEmployee.email}`}>{selectedEmployee.email}</a></dd>
             <dt>Điện thoại</dt><dd>{selectedEmployee.phone || 'Chưa cập nhật'}</dd>
             {selectedEmployee.role !== undefined && <><dt>Vai trò</dt><dd>{selectedEmployee.role}</dd></>}

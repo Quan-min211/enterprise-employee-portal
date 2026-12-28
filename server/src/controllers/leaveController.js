@@ -10,14 +10,28 @@ import { buildSafeLikePattern } from '../utils/sqlSearch.js';
 const csvHeaders = [
   'Ma don', 'Nguoi nop', 'Ma nhan vien', 'Phong ban',
   'Nhom yeu cau', 'Loai', 'Tu ngay', 'Den ngay',
-  'So ngay', 'So gio OT', 'Trang thai', 'Nguoi duyet', 'Ghi chu quan ly', 'Ly do'
+  'So ngay', 'So gio OT', 'Trang thai', 'Nguoi duyet', 'Ghi chu quan ly', 'Ly do',
+  'Buoi nghi', 'Ca lam viec'
 ];
+
+const daySessionCsvLabels = {
+  full_day: 'Ca ngay',
+  morning: 'Buoi sang (0.5)',
+  afternoon: 'Buoi chieu (0.5)'
+};
+
+const workShiftCsvLabels = {
+  office: 'Ca Hanh chinh',
+  shift_1: 'Ca 1 (06:00-14:00)',
+  shift_2: 'Ca 2 (14:00-22:00)',
+  shift_3: 'Ca 3 (22:00-06:00)'
+};
 
 const leaveInclude = [
   {
     model: User,
     as: 'applicant',
-    attributes: ['id', 'full_name', 'employee_code', 'position', 'department_id'],
+    attributes: ['id', 'full_name', 'employee_code', 'position', 'work_shift', 'department_id'],
     include: [{ model: Department, as: 'department', attributes: ['id', 'name', 'code'] }]
   },
   { model: User, as: 'approver', attributes: ['id', 'full_name'] }
@@ -168,6 +182,14 @@ const buildLeaveFilters = async (req) => {
     where.leave_type = req.query.leave_type;
   }
 
+  if (req.query.work_shift) {
+    where.work_shift = req.query.work_shift;
+  }
+
+  if (req.query.day_session) {
+    where.day_session = req.query.day_session;
+  }
+
   if (req.query.date_from || req.query.date_to) {
     where.start_date = {};
     if (req.query.date_from) where.start_date[Op.gte] = req.query.date_from;
@@ -193,8 +215,23 @@ const createHttpAbort = (statusCode, payload) => {
 };
 
 /**
+ * Kiểm tra 2 buổi nghỉ trong cùng một ngày có xung đột hay không:
+ * - 'full_day' xung đột với mọi buổi ('full_day', 'morning', 'afternoon').
+ * - 'morning' chỉ xung đột với 'morning' hoặc 'full_day' (KHÔNG xung đột với 'afternoon').
+ * - 'afternoon' chỉ xung đột với 'afternoon' hoặc 'full_day' (KHÔNG xung đột với 'morning').
+ */
+export const doLeaveSessionsOverlap = (sessionA = 'full_day', sessionB = 'full_day') => {
+  const normA = sessionA || 'full_day';
+  const normB = sessionB || 'full_day';
+  if (normA === 'full_day' || normB === 'full_day') {
+    return true;
+  }
+  return normA === normB;
+};
+
+/**
  * Tìm đơn nghỉ phép / OT đang hiệu lực (mặc định: pending hoặc approved) của cùng nhân viên
- * bị trùng hoặc giao nhau với khoảng [startDate, endDate].
+ * bị trùng hoặc giao nhau với khoảng [startDate, endDate] và buổi nghỉ `daySession`.
  * Điều kiện giao nhau của 2 đoạn ngày đóng: existing.start_date <= endDate && existing.end_date >= startDate.
  */
 export const findOverlappingLeaveRequest = async ({
@@ -202,6 +239,7 @@ export const findOverlappingLeaveRequest = async ({
   requestType = 'leave',
   startDate,
   endDate,
+  daySession = 'full_day',
   statuses = ['pending', 'approved'],
   excludeId = null,
   transaction = null
@@ -213,6 +251,10 @@ export const findOverlappingLeaveRequest = async ({
     start_date: { [Op.lte]: endDate },
     end_date: { [Op.gte]: startDate }
   };
+
+  if (daySession === 'morning' || daySession === 'afternoon') {
+    where.day_session = { [Op.in]: ['full_day', daySession] };
+  }
 
   if (excludeId !== null) {
     where.id = { [Op.ne]: excludeId };
@@ -261,10 +303,29 @@ export const calculatePendingAnnualDays = async (
 
 export const createLeaveRequest = async (req, res, next) => {
   try {
-    const { request_type = 'leave', leave_type, start_date, end_date, reason, ot_hours } = req.body;
+    const {
+      request_type = 'leave',
+      leave_type,
+      start_date,
+      end_date,
+      day_session = 'full_day',
+      work_shift,
+      reason,
+      ot_hours
+    } = req.body;
     const normalizedStartDate = String(start_date || '').trim().slice(0, 10);
     const normalizedEndDate = String(end_date || '').trim().slice(0, 10);
     const isOvertime = request_type === 'overtime';
+    const effectiveDaySession = isOvertime ? 'full_day' : (day_session || 'full_day');
+    const isHalfDay = !isOvertime && effectiveDaySession !== 'full_day';
+
+    if (isHalfDay && normalizedStartDate !== normalizedEndDate) {
+      return res.status(400).json({
+        success: false,
+        code: 'INVALID_HALF_DAY_RANGE',
+        message: 'Chế độ nghỉ nửa ngày (Buổi sáng / Buổi chiều) chỉ áp dụng trong cùng một ngày.'
+      });
+    }
 
     let dayCount = 0;
     if (isOvertime) {
@@ -273,7 +334,12 @@ export const createLeaveRequest = async (req, res, next) => {
     } else {
       // Đơn nghỉ phép chỉ tính ngày làm việc thực tế (loại trừ Chủ nhật & Ngày nghỉ lễ)
       const holidayDates = await fetchHolidayDates(normalizedStartDate, normalizedEndDate);
-      dayCount = calculateBusinessDays(normalizedStartDate, normalizedEndDate, holidayDates);
+      const baseBusinessDays = calculateBusinessDays(
+        normalizedStartDate,
+        normalizedEndDate,
+        holidayDates
+      );
+      dayCount = baseBusinessDays > 0 ? (isHalfDay ? 0.5 : baseBusinessDays) : 0;
     }
 
     if (dayCount <= 0) {
@@ -292,19 +358,22 @@ export const createLeaveRequest = async (req, res, next) => {
       : (parseInt(normalizedStartDate.slice(0, 4), 10) || new Date().getUTCFullYear());
 
     const request = await sequelize.transaction(async (t) => {
-      // Khóa dòng User của người nộp đơn để tuần tự hóa các request nộp đơn đồng thời (chống race condition)
-      await User.findByPk(req.user.id, {
-        attributes: ['id'],
+      // Khóa dòng User của người nộp đơn để tuần tự hóa các request nộp đơn đồng thời & lấy ca mặc định
+      const applicantUser = await User.findByPk(req.user.id, {
+        attributes: ['id', 'work_shift'],
         transaction: t,
         lock: t.LOCK.UPDATE
       });
 
-      // 1. Chặn nộp trùng hoặc chồng lấn khoảng ngày với đơn đang chờ duyệt / đã duyệt cùng loại
+      const effectiveWorkShift = work_shift || applicantUser?.work_shift || 'office';
+
+      // 1. Chặn nộp trùng hoặc chồng lấn khoảng ngày / buổi nghỉ với đơn đang chờ duyệt / đã duyệt
       const overlappingRequest = await findOverlappingLeaveRequest({
         userId: req.user.id,
         requestType: request_type,
         startDate: normalizedStartDate,
         endDate: normalizedEndDate,
+        daySession: effectiveDaySession,
         statuses: ['pending', 'approved'],
         transaction: t
       });
@@ -365,6 +434,8 @@ export const createLeaveRequest = async (req, res, next) => {
           leave_type: effectiveLeaveType,
           start_date: normalizedStartDate,
           end_date: normalizedEndDate,
+          day_session: effectiveDaySession,
+          work_shift: effectiveWorkShift,
           reason,
           day_count: dayCount,
           ot_hours: isOvertime ? (Number(ot_hours) || null) : null,
@@ -383,6 +454,8 @@ export const createLeaveRequest = async (req, res, next) => {
       details: {
         request_type: request.request_type,
         leave_type: request.leave_type,
+        day_session: request.day_session,
+        work_shift: request.work_shift,
         day_count: Number(request.day_count),
         ot_hours: request.ot_hours ? Number(request.ot_hours) : null
       }
@@ -443,7 +516,9 @@ export const exportLeaveRequests = async (req, res, next) => {
       request.status,
       request.approver?.full_name,
       request.manager_comment,
-      request.reason
+      request.reason,
+      daySessionCsvLabels[request.day_session] || request.day_session || 'Ca ngay',
+      workShiftCsvLabels[request.work_shift] || request.work_shift || 'Ca Hanh chinh'
     ]);
 
     const csv = [
@@ -495,12 +570,13 @@ export const updateLeaveStatus = async (req, res, next) => {
 
     await sequelize.transaction(async (t) => {
       if (status === 'approved') {
-        // Kiểm tra lại chống duyệt trùng khoảng ngày với một đơn khác đã approved trước đó
+        // Kiểm tra lại chống duyệt trùng khoảng ngày / buổi nghỉ với một đơn khác đã approved trước đó
         const approvedOverlap = await findOverlappingLeaveRequest({
           userId: request.user_id,
           requestType: request.request_type,
           startDate: String(request.start_date).slice(0, 10),
           endDate: String(request.end_date).slice(0, 10),
+          daySession: request.day_session || 'full_day',
           statuses: ['approved'],
           excludeId: request.id,
           transaction: t

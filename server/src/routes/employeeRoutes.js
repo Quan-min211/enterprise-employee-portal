@@ -56,7 +56,8 @@ router.get(
     query('search').optional().trim().isLength({ max: 100 }).withMessage('Tu khoa tim kiem toi da 100 ky tu.'),
     query('page').optional().isInt({ min: 1 }).withMessage('Trang khong hop le.'),
     query('limit').optional().isInt({ min: 1, max: 50 }).withMessage('Gioi han tu 1 den 50.'),
-    query('department_id').optional().isInt({ min: 1 }).withMessage('Phong ban khong hop le.')
+    query('department_id').optional().isInt({ min: 1 }).withMessage('Phong ban khong hop le.'),
+    query('work_shift').optional().isIn(['office', 'shift_1', 'shift_2', 'shift_3']).withMessage('Ca lam viec khong hop le.')
   ],
   validateRequest,
   getEmployees
@@ -73,6 +74,7 @@ router.post(
     body('email').isEmail().withMessage('Email khong hop le.').normalizeEmail(),
     passwordValidator('password', false),
     body('role').optional().isIn(['admin', 'manager', 'employee']).withMessage('Vai tro khong hop le.'),
+    body('work_shift').optional().isIn(['office', 'shift_1', 'shift_2', 'shift_3']).withMessage('Ca lam viec khong hop le.'),
     body('department_id').optional({ nullable: true }).isInt({ min: 1 }).withMessage('Phong ban khong hop le.'),
     body('hire_date').optional({ nullable: true }).isISO8601().withMessage('Ngay vao lam khong hop le.'),
     avatarUrlValidator(),
@@ -116,6 +118,7 @@ router.get(
   [
     query('search').optional().trim().isLength({ max: 100 }).withMessage('Tu khoa tim kiem toi da 100 ky tu.'),
     query('department_id').optional().isInt({ min: 1 }).withMessage('Phong ban khong hop le.'),
+    query('work_shift').optional().isIn(['office', 'shift_1', 'shift_2', 'shift_3']).withMessage('Ca lam viec khong hop le.'),
     query('status').optional().isIn(['active', 'inactive', 'all']).withMessage('Trang thai khong hop le.')
   ],
   validateRequest,
@@ -143,6 +146,7 @@ router.put(
     body('email').optional().isEmail().withMessage('Email khong hop le.').normalizeEmail(),
     passwordValidator('password', true),
     body('role').optional().isIn(['admin', 'manager', 'employee']).withMessage('Vai tro khong hop le.'),
+    body('work_shift').optional().isIn(['office', 'shift_1', 'shift_2', 'shift_3']).withMessage('Ca lam viec khong hop le.'),
     body('department_id').optional({ nullable: true }).isInt({ min: 1 }).withMessage('Phong ban khong hop le.'),
     body('hire_date').optional({ nullable: true }).isISO8601().withMessage('Ngay vao lam khong hop le.'),
     avatarUrlValidator(),

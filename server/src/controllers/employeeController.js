@@ -19,6 +19,7 @@ const directoryAttributes = [
   'email',
   'phone',
   'position',
+  'work_shift',
   'avatar_url',
   'department_id',
   'status'
@@ -34,6 +35,7 @@ const detailedAttributes = [
   'phone',
   'role',
   'position',
+  'work_shift',
   'avatar_url',
   'department_id',
   'hire_date',
@@ -45,7 +47,7 @@ const detailedAttributes = [
 
 export const getEmployees = async (req, res, next) => {
   try {
-    const { search, department_id, page = 1, limit = 10 } = req.query;
+    const { search, department_id, work_shift, page = 1, limit = 10 } = req.query;
     const pageNumber = Math.max(Number(page) || 1, 1);
     const pageSize = Math.min(Math.max(Number(limit) || 10, 1), 50);
     const where = { status: 'active' };
@@ -61,6 +63,10 @@ export const getEmployees = async (req, res, next) => {
 
     if (department_id) {
       where.department_id = department_id;
+    }
+
+    if (work_shift) {
+      where.work_shift = work_shift;
     }
 
     const attributes = req.user.role === 'admin' ? detailedAttributes : directoryAttributes;
@@ -135,6 +141,7 @@ export const createEmployee = async (req, res, next) => {
       password,
       role = 'employee',
       position,
+      work_shift = 'office',
       phone,
       avatar_url,
       department_id,
@@ -151,6 +158,7 @@ export const createEmployee = async (req, res, next) => {
       password: hashedPassword,
       role,
       position,
+      work_shift: work_shift || 'office',
       phone,
       avatar_url: avatar_url || null,
       department_id: department_id || null,
@@ -197,6 +205,7 @@ export const updateEmployee = async (req, res, next) => {
       'email',
       'role',
       'position',
+      'work_shift',
       'phone',
       'avatar_url',
       'department_id',
@@ -417,18 +426,30 @@ const employeeCsvHeaders = [
   'Vai trò hệ thống',
   'Ngày vào làm',
   'Trạng thái',
-  'Ngày tạo hồ sơ'
+  'Ngày tạo hồ sơ',
+  'Ca làm việc'
 ];
+
+const workShiftExportMap = {
+  office: 'Ca Hành chính (08:00-17:00)',
+  shift_1: 'Ca 1 (06:00-14:00)',
+  shift_2: 'Ca 2 (14:00-22:00)',
+  shift_3: 'Ca 3 (22:00-06:00)'
+};
 
 export const exportEmployees = async (req, res, next) => {
   try {
-    const { search, department_id, status } = req.query;
+    const { search, department_id, work_shift, status } = req.query;
     const where = {};
 
     if (status && status !== 'all') {
       where.status = status;
     } else if (!status) {
       where.status = 'active';
+    }
+
+    if (work_shift) {
+      where.work_shift = work_shift;
     }
 
     const searchPattern = buildSafeLikePattern(search);
@@ -450,7 +471,19 @@ export const exportEmployees = async (req, res, next) => {
 
     const employees = await User.findAll({
       where,
-      attributes: ['id', 'employee_code', 'full_name', 'email', 'phone', 'position', 'role', 'hire_date', 'status', 'created_at'],
+      attributes: [
+        'id',
+        'employee_code',
+        'full_name',
+        'email',
+        'phone',
+        'position',
+        'work_shift',
+        'role',
+        'hire_date',
+        'status',
+        'created_at'
+      ],
       include: userInclude,
       order: [['full_name', 'ASC']]
     });
@@ -477,7 +510,8 @@ export const exportEmployees = async (req, res, next) => {
       roleMap[emp.role] || emp.role,
       emp.hire_date || '',
       statusMap[emp.status] || emp.status,
-      emp.created_at ? new Date(emp.created_at).toISOString().slice(0, 10) : ''
+      emp.created_at ? new Date(emp.created_at).toISOString().slice(0, 10) : '',
+      workShiftExportMap[emp.work_shift] || emp.work_shift || workShiftExportMap.office
     ]);
 
     const csv = [

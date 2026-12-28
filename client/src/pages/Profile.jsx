@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Save, KeyRound } from 'lucide-react';
 import { employeesApi } from '../api/employeesApi';
 import { useAuth } from '../contexts/AuthContext';
+import { WORK_SHIFT_LABELS } from '../utils/shiftConstants';
 
 export default function Profile() {
   const { user, refreshUser } = useAuth();
@@ -85,6 +86,8 @@ export default function Profile() {
             <dd>{user?.department?.name || 'Chưa phân bổ'}</dd>
             <dt>Chức vụ</dt>
             <dd>{user?.position || 'Nhân viên'}</dd>
+            <dt>Ca làm việc</dt>
+            <dd>{WORK_SHIFT_LABELS[user?.work_shift] || WORK_SHIFT_LABELS.office}</dd>
             <dt>Ngày vào làm</dt>
             <dd>
               {user?.hire_date

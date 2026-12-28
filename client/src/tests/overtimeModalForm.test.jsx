@@ -156,6 +156,7 @@ describe('IMP-04 — Overtime Hours (ot_hours) Input in LeaveRequests Modal', ()
         leave_type: 'overtime',
         start_date: '2026-12-27',
         end_date: '2026-12-27',
+        work_shift: 'office',
         ot_hours: 4.5,
         reason: 'Tăng ca Chủ nhật bảo trì dây chuyền xưởng số 2'
       });
@@ -190,6 +191,8 @@ describe('IMP-04 — Overtime Hours (ot_hours) Input in LeaveRequests Modal', ()
       expect(sentPayload).toEqual({
         request_type: 'leave',
         leave_type: 'sick',
+        day_session: 'full_day',
+        work_shift: 'office',
         start_date: '2026-12-28',
         end_date: '2026-12-28',
         reason: 'Đi khám sức khỏe định kỳ tại bệnh viện tỉnh'

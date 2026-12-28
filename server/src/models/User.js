@@ -1,6 +1,8 @@
 import { DataTypes } from 'sequelize';
 import { sequelize } from '../config/database.js';
 
+export const WORK_SHIFTS = ['office', 'shift_1', 'shift_2', 'shift_3'];
+
 export const User = sequelize.define('User', {
   id: {
     type: DataTypes.INTEGER,
@@ -36,6 +38,11 @@ export const User = sequelize.define('User', {
   position: {
     type: DataTypes.STRING(100),
     allowNull: true
+  },
+  work_shift: {
+    type: DataTypes.ENUM(...WORK_SHIFTS),
+    defaultValue: 'office',
+    allowNull: false
   },
   phone: {
     type: DataTypes.STRING(20),

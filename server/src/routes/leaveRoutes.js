@@ -62,6 +62,30 @@ router.post(
 
         return true;
       }),
+    body('day_session')
+      .optional()
+      .isIn(['full_day', 'morning', 'afternoon'])
+      .withMessage('Buoi nghi khong hop le.')
+      .bail()
+      .custom((sessionValue, { req }) => {
+        if (sessionValue === 'full_day') return true;
+        const effectiveRequestType = req.body?.request_type || 'leave';
+        if (effectiveRequestType === 'overtime') {
+          throw new Error('Don tang ca khong ap dung che do nghi nua buoi.');
+        }
+        const startStr = String(req.body?.start_date || '').trim().slice(0, 10);
+        const endStr = String(req.body?.end_date || '').trim().slice(0, 10);
+        if (startStr && endStr && startStr !== endStr) {
+          throw new Error(
+            'Che do nghi nua ngay (Buoi sang / Buoi chieu) chi ap dung trong cung mot ngay.'
+          );
+        }
+        return true;
+      }),
+    body('work_shift')
+      .optional()
+      .isIn(['office', 'shift_1', 'shift_2', 'shift_3'])
+      .withMessage('Ca lam viec khong hop le.'),
     body('reason').trim().isLength({ min: 10, max: 1000 }).withMessage('Ly do tu 10 den 1000 ky tu.')
   ],
   validateRequest,
@@ -75,6 +99,8 @@ router.get(
     query('status').optional().isIn(['pending', 'approved', 'rejected', 'cancelled']).withMessage('Trang thai khong hop le.'),
     query('request_type').optional().isIn(['leave', 'overtime']).withMessage('Nhom yeu cau khong hop le.'),
     query('leave_type').optional().isIn(['annual', 'sick', 'unpaid', 'overtime', 'other']).withMessage('Loai phep khong hop le.'),
+    query('work_shift').optional().isIn(['office', 'shift_1', 'shift_2', 'shift_3']).withMessage('Ca lam viec khong hop le.'),
+    query('day_session').optional().isIn(['full_day', 'morning', 'afternoon']).withMessage('Buoi nghi khong hop le.'),
     query('department_id').optional().isInt({ min: 1 }).withMessage('Phong ban khong hop le.'),
     query('user_id').optional().isInt({ min: 1 }).withMessage('Nhan vien khong hop le.'),
     query('search').optional().trim().isLength({ max: 100 }).withMessage('Tu khoa tim kiem toi da 100 ky tu.'),
@@ -95,6 +121,8 @@ router.get(
     query('status').optional().isIn(['pending', 'approved', 'rejected', 'cancelled']).withMessage('Trang thai khong hop le.'),
     query('request_type').optional().isIn(['leave', 'overtime']).withMessage('Nhom yeu cau khong hop le.'),
     query('leave_type').optional().isIn(['annual', 'sick', 'unpaid', 'overtime', 'other']).withMessage('Loai phep khong hop le.'),
+    query('work_shift').optional().isIn(['office', 'shift_1', 'shift_2', 'shift_3']).withMessage('Ca lam viec khong hop le.'),
+    query('day_session').optional().isIn(['full_day', 'morning', 'afternoon']).withMessage('Buoi nghi khong hop le.'),
     query('department_id').optional().isInt({ min: 1 }).withMessage('Phong ban khong hop le.'),
     query('user_id').optional().isInt({ min: 1 }).withMessage('Nhan vien khong hop le.'),
     query('search').optional().trim().isLength({ max: 100 }).withMessage('Tu khoa tim kiem toi da 100 ky tu.'),

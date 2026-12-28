@@ -16,6 +16,12 @@ import Pagination from '../components/Pagination';
 import TableSkeleton, { EmptyState } from '../components/TableSkeleton';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
+import {
+  DAY_SESSION_OPTIONS,
+  DAY_SESSION_SHORT_LABELS,
+  WORK_SHIFT_OPTIONS,
+  WORK_SHIFT_SHORT_LABELS
+} from '../utils/shiftConstants';
 
 
 const leaveLabels = {
@@ -37,6 +43,7 @@ const initialFilters = {
   status: '',
   request_type: '',
   leave_type: '',
+  work_shift: '',
   department_id: '',
   user_id: '',
   search: '',
@@ -44,14 +51,16 @@ const initialFilters = {
   date_to: ''
 };
 
-const emptyFormData = {
+const buildEmptyFormData = (defaultShift = 'office') => ({
   request_type: 'leave',
   leave_type: 'annual',
+  day_session: 'full_day',
+  work_shift: defaultShift || 'office',
   start_date: '',
   end_date: '',
   ot_hours: '',
   reason: ''
-};
+});
 
 export default function LeaveRequests() {
   const { user } = useAuth();
@@ -75,7 +84,7 @@ export default function LeaveRequests() {
   const [loadingLogs, setLoadingLogs] = useState(false);
   const [page, setPage] = useState(1);
   const [meta, setMeta] = useState({ total: 0, totalPages: 1 });
-  const [formData, setFormData] = useState(emptyFormData);
+  const [formData, setFormData] = useState(() => buildEmptyFormData(user?.work_shift));
 
   const isAdmin = user?.role === 'admin';
   const isManager = user?.role === 'admin' || user?.role === 'manager';
@@ -188,6 +197,7 @@ export default function LeaveRequests() {
   const handleCreate = async (e) => {
     e.preventDefault();
     const isOvertime = formData.request_type === 'overtime';
+    const isHalfDay = !isOvertime && formData.day_session !== 'full_day';
     const parsedOtHours = Number(formData.ot_hours);
 
     if (
@@ -201,19 +211,24 @@ export default function LeaveRequests() {
       return;
     }
 
+    const effectiveEndDate = isHalfDay ? formData.start_date : formData.end_date;
+
     setSubmitting(true);
     try {
       const payload = {
         request_type: formData.request_type,
         leave_type: isOvertime ? 'overtime' : formData.leave_type,
         start_date: formData.start_date,
-        end_date: formData.end_date,
+        end_date: effectiveEndDate,
+        work_shift: formData.work_shift || user?.work_shift || 'office',
         reason: formData.reason,
-        ...(isOvertime ? { ot_hours: parsedOtHours } : {})
+        ...(isOvertime
+          ? { ot_hours: parsedOtHours }
+          : { day_session: formData.day_session || 'full_day' })
       };
       await leavesApi.create(payload);
       setShowCreateModal(false);
-      setFormData(emptyFormData);
+      setFormData(buildEmptyFormData(user?.work_shift));
       pushToast('Gửi đơn đề xuất thành công.', 'success');
       fetchRequests(filters, 1);
     } catch (err) {
@@ -358,6 +373,22 @@ export default function LeaveRequests() {
                   <option value="unpaid">Nghỉ không lương</option>
                   <option value="overtime">Tăng ca (OT)</option>
                   <option value="other">Lý do khác</option>
+                </select>
+              </p>
+
+              <p className="field-group">
+                <label htmlFor="filter-work-shift">Ca làm việc</label>
+                <select
+                  id="filter-work-shift"
+                  value={filters.work_shift}
+                  onChange={(e) => setFilters((curr) => ({ ...curr, work_shift: e.target.value }))}
+                >
+                  <option value="">Tất cả ca làm việc</option>
+                  {WORK_SHIFT_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.shortLabel}
+                    </option>
+                  ))}
                 </select>
               </p>
 
@@ -511,7 +542,17 @@ export default function LeaveRequests() {
                       {request.request_type === 'overtime' ? 'Tăng ca' : 'Nghỉ phép'}
                     </strong>
                     <br />
-                    <small className="muted">{leaveLabels[request.leave_type] || request.leave_type}</small>
+                    <small className="muted">
+                      {leaveLabels[request.leave_type] || request.leave_type}
+                    </small>
+                    {request.work_shift && (
+                      <>
+                        <br />
+                        <mark className="badge badge-subtle">
+                          {WORK_SHIFT_SHORT_LABELS[request.work_shift] || request.work_shift}
+                        </mark>
+                      </>
+                    )}
                   </td>
                   <td data-label="Thời gian">
                     <time dateTime={request.start_date}>{request.start_date}</time>
@@ -521,6 +562,14 @@ export default function LeaveRequests() {
                   </td>
                   <td data-label="Số ngày">
                     <strong>{Number(request.day_count || 0)}</strong> ngày
+                    {request.day_session && request.day_session !== 'full_day' && (
+                      <>
+                        <br />
+                        <mark className="badge badge-accent">
+                          {DAY_SESSION_SHORT_LABELS[request.day_session] || request.day_session}
+                        </mark>
+                      </>
+                    )}
                     {request.ot_hours !== null &&
                       request.ot_hours !== undefined &&
                       Number(request.ot_hours) > 0 && (
@@ -633,6 +682,7 @@ export default function LeaveRequests() {
                       ...formData,
                       request_type: nextRequestType,
                       leave_type: nextRequestType === 'overtime' ? 'overtime' : 'annual',
+                      day_session: 'full_day',
                       ot_hours: nextRequestType === 'overtime' ? formData.ot_hours : ''
                     });
                   }}
@@ -678,6 +728,48 @@ export default function LeaveRequests() {
                 </p>
               )}
 
+              {formData.request_type !== 'overtime' && (
+                <p className="field-group">
+                  <label htmlFor="day-session-input">Thời lượng nghỉ</label>
+                  <select
+                    id="day-session-input"
+                    value={formData.day_session}
+                    onChange={(e) => {
+                      const nextSession = e.target.value;
+                      setFormData({
+                        ...formData,
+                        day_session: nextSession,
+                        end_date:
+                          nextSession !== 'full_day' && formData.start_date
+                            ? formData.start_date
+                            : formData.end_date
+                      });
+                    }}
+                  >
+                    {DAY_SESSION_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </p>
+              )}
+
+              <p className="field-group">
+                <label htmlFor="work-shift-input">Ca làm việc áp dụng</label>
+                <select
+                  id="work-shift-input"
+                  value={formData.work_shift}
+                  onChange={(e) => setFormData({ ...formData, work_shift: e.target.value })}
+                >
+                  {WORK_SHIFT_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </p>
+
               <p className="field-group">
                 <label htmlFor="start-date-input">Từ ngày</label>
                 <input
@@ -685,7 +777,16 @@ export default function LeaveRequests() {
                   type="date"
                   required
                   value={formData.start_date}
-                  onChange={(e) => setFormData({ ...formData, start_date: e.target.value })}
+                  onChange={(e) => {
+                    const nextStart = e.target.value;
+                    const isHalfDay =
+                      formData.request_type !== 'overtime' && formData.day_session !== 'full_day';
+                    setFormData({
+                      ...formData,
+                      start_date: nextStart,
+                      end_date: isHalfDay ? nextStart : formData.end_date
+                    });
+                  }}
                 />
               </p>
 
@@ -695,10 +796,20 @@ export default function LeaveRequests() {
                   id="end-date-input"
                   type="date"
                   required
+                  disabled={
+                    formData.request_type !== 'overtime' && formData.day_session !== 'full_day'
+                  }
                   min={formData.start_date || undefined}
-                  value={formData.end_date}
+                  value={
+                    formData.request_type !== 'overtime' && formData.day_session !== 'full_day'
+                      ? formData.start_date
+                      : formData.end_date
+                  }
                   onChange={(e) => setFormData({ ...formData, end_date: e.target.value })}
                 />
+                {formData.request_type !== 'overtime' && formData.day_session !== 'full_day' && (
+                  <small className="muted">Nghỉ nửa buổi áp dụng trong cùng một ngày (0.5 ngày).</small>
+                )}
               </p>
             </div>
 

@@ -1,6 +1,9 @@
 import { DataTypes } from 'sequelize';
 import { sequelize } from '../config/database.js';
 
+export const DAY_SESSIONS = ['full_day', 'morning', 'afternoon'];
+export const LEAVE_WORK_SHIFTS = ['office', 'shift_1', 'shift_2', 'shift_3'];
+
 export const LeaveRequest = sequelize.define('LeaveRequest', {
   id: {
     type: DataTypes.INTEGER,
@@ -23,6 +26,16 @@ export const LeaveRequest = sequelize.define('LeaveRequest', {
   },
   end_date: {
     type: DataTypes.DATEONLY,
+    allowNull: false
+  },
+  day_session: {
+    type: DataTypes.ENUM(...DAY_SESSIONS),
+    defaultValue: 'full_day',
+    allowNull: false
+  },
+  work_shift: {
+    type: DataTypes.ENUM(...LEAVE_WORK_SHIFTS),
+    defaultValue: 'office',
     allowNull: false
   },
   reason: {
@@ -57,6 +70,7 @@ export const LeaveRequest = sequelize.define('LeaveRequest', {
   indexes: [
     { fields: ['user_id', 'status'], name: 'idx_leaves_user_status' },
     { fields: ['user_id', 'status', 'start_date'], name: 'idx_leaves_user_status_start_date' },
+    { fields: ['work_shift', 'start_date'], name: 'idx_leaves_work_shift_start_date' },
     { fields: ['start_date'], name: 'idx_leaves_start_date' },
     { fields: ['status'], name: 'idx_leaves_status' },
     { fields: ['deleted_at'], name: 'idx_leaves_deleted_at' }
