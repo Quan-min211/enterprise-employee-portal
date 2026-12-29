@@ -9,6 +9,7 @@ import auditLogRoutes from './auditLogRoutes.js';
 import holidayRoutes from './holidayRoutes.js';
 import leaveBalanceRoutes from './leaveBalanceRoutes.js';
 import reportRoutes from './reportRoutes.js';
+import notificationRoutes from './notificationRoutes.js';
 
 const router = Router();
 
@@ -22,5 +23,6 @@ router.use('/audit-logs', auditLogRoutes);
 router.use('/holidays', holidayRoutes);
 router.use('/leave-balances', leaveBalanceRoutes);
 router.use('/reports', reportRoutes);
+router.use('/notifications', notificationRoutes);
 
 export default router;

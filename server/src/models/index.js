@@ -6,6 +6,7 @@ import { LeaveApprovalLog } from './LeaveApprovalLog.js';
 import { Holiday } from './Holiday.js';
 import { Announcement } from './Announcement.js';
 import { AuditLog } from './AuditLog.js';
+import { Notification } from './Notification.js';
 
 // ─── Department - User ────────────────────────────────────────────────────────
 Department.hasMany(User, { foreignKey: 'department_id', as: 'employees', onDelete: 'SET NULL', onUpdate: 'CASCADE' });
@@ -41,6 +42,13 @@ Announcement.belongsTo(User, { foreignKey: 'author_id', as: 'author' });
 User.hasMany(AuditLog, { foreignKey: 'user_id', as: 'audit_logs', onDelete: 'SET NULL', onUpdate: 'CASCADE' });
 AuditLog.belongsTo(User, { foreignKey: 'user_id', as: 'actor' });
 
+// ─── User - Notification ─────────────────────────────────────────────────────
+User.hasMany(Notification, { foreignKey: 'user_id', as: 'notifications', onDelete: 'CASCADE', onUpdate: 'CASCADE' });
+Notification.belongsTo(User, { foreignKey: 'user_id', as: 'recipient' });
+
+User.hasMany(Notification, { foreignKey: 'actor_id', as: 'triggered_notifications', onDelete: 'SET NULL', onUpdate: 'CASCADE' });
+Notification.belongsTo(User, { foreignKey: 'actor_id', as: 'actor' });
+
 export {
   Department,
   User,
@@ -49,5 +57,6 @@ export {
   LeaveApprovalLog,
   Holiday,
   Announcement,
-  AuditLog
+  AuditLog,
+  Notification
 };

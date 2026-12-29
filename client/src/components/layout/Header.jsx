@@ -2,6 +2,7 @@ import React from 'react';
 import { NavLink } from 'react-router-dom';
 import { Menu, LogOut } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
+import NotificationBell from './NotificationBell';
 
 export default function Header({ sidebarOpen = false, onMenuToggle }) {
   const { user, logout } = useAuth();
@@ -85,6 +86,8 @@ export default function Header({ sidebarOpen = false, onMenuToggle }) {
       <nav className="header-actions" aria-label="Tài khoản người dùng">
         {user && (
           <aside className="profile-summary" aria-label="Tóm tắt hồ sơ đăng nhập">
+            <NotificationBell />
+
             <NavLink
               to="/profile"
               className="profile-chip"

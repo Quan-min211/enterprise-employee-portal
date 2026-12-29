@@ -1,6 +1,7 @@
 import { Op } from 'sequelize';
 import { Announcement, User } from '../models/index.js';
 import { writeAuditLog } from '../utils/auditLogger.js';
+import { notifyStaffOnUrgentAnnouncement } from '../services/notificationService.js';
 
 /**
  * Lấy chuỗi ngày hiện tại định dạng 'YYYY-MM-DD' theo múi giờ nghiệp vụ (mặc định: Asia/Ho_Chi_Minh).
@@ -138,6 +139,11 @@ export const createAnnouncement = async (req, res, next) => {
       entityType: 'announcement',
       entityId: announcement.id,
       details: { priority: announcement.priority, title: announcement.title, status: announcement.status }
+    });
+
+    await notifyStaffOnUrgentAnnouncement({
+      announcement,
+      authorId: req.user.id
     });
 
     res.status(201).json({

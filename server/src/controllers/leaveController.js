@@ -6,6 +6,10 @@ import { getManagedDepartmentIds } from '../utils/departmentScope.js';
 import { escapeCsvValue } from '../utils/csv.js';
 import { writeAuditLog } from '../utils/auditLogger.js';
 import { buildSafeLikePattern } from '../utils/sqlSearch.js';
+import {
+  notifyApplicantOnLeaveDecision,
+  notifyManagersOnLeaveSubmitted
+} from '../services/notificationService.js';
 
 const csvHeaders = [
   'Ma don', 'Nguoi nop', 'Ma nhan vien', 'Phong ban',
@@ -461,6 +465,11 @@ export const createLeaveRequest = async (req, res, next) => {
       }
     });
 
+    await notifyManagersOnLeaveSubmitted({
+      request,
+      actorId: req.user.id
+    });
+
     res.status(201).json({
       success: true,
       message: 'Gui don thanh cong.',
@@ -677,11 +686,22 @@ export const updateLeaveStatus = async (req, res, next) => {
       }
     });
 
+    const dispatchResult = await notifyApplicantOnLeaveDecision({
+      request,
+      status,
+      managerComment: request.manager_comment,
+      approver: req.user
+    });
+
     res.status(200).json({
       success: true,
       message: status === 'approved' ? 'Da duyet don thanh cong.' : 'Da tu choi don thanh cong.',
       request,
-      ...(updatedBalance ? { balance: updatedBalance } : {})
+      ...(updatedBalance ? { balance: updatedBalance } : {}),
+      emailNotification: {
+        sent: Boolean(dispatchResult?.emailResult?.sent),
+        skipped: Boolean(dispatchResult?.emailResult?.skipped)
+      }
     });
   } catch (error) {
     if (error?.httpResponse) {
