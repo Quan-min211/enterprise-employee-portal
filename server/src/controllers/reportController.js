@@ -1,4 +1,4 @@
-import { Op } from 'sequelize';
+import { Op, fn, col } from 'sequelize';
 import { Department, LeaveRequest, User } from '../models/index.js';
 import { getManagedDepartmentIds } from '../utils/departmentScope.js';
 import { escapeCsvValue } from '../utils/csv.js';
@@ -23,6 +23,9 @@ const reportCsvHeaders = [
 /**
  * Trích xuất và tổng hợp số liệu báo cáo định kỳ theo tháng/năm
  * phục vụ quản lý nhân sự, giám sát nghỉ phép và tăng ca toàn nhà máy.
+ *
+ * Tối ưu hiệu năng (IMP-11): Sử dụng truy vấn gom nhóm SQL `GROUP BY` cố định O(1) (tối đa 3 câu SQL
+ * cho toàn nhà máy bất kể số lượng phòng ban hay hàng chục nghìn đơn), triệt tiêu hoàn toàn lỗi N+1 queries.
  */
 export const calculateMonthlySummaryData = async (req) => {
   const year = parseInt(req.query.year, 10) || new Date().getFullYear();
@@ -60,76 +63,136 @@ export const calculateMonthlySummaryData = async (req) => {
     deptWhere.id = parseInt(req.query.department_id, 10);
   }
 
+  // Query #1: Lấy danh sách phòng ban trong phạm vi
   const departments = await Department.findAll({
     where: deptWhere,
     order: [['code', 'ASC']]
   });
 
-  const departmentsData = [];
+  const deptIds = departments.map((d) => d.id);
 
-  for (const dept of departments) {
-    const totalStaff = await User.count({
-      where: {
-        department_id: dept.id,
-        status: 'active'
+  const staffCountByDept = new Map();
+  const aggByDept = new Map();
+
+  if (deptIds.length > 0) {
+    // Query #2 & #3 chạy song song: gom nhóm nhân sự theo department_id + gom nhóm đơn phép/OT theo (department_id, status, request_type)
+    const [staffCountRows, requestAggRows] = await Promise.all([
+      User.findAll({
+        where: {
+          department_id: { [Op.in]: deptIds },
+          status: 'active'
+        },
+        attributes: [
+          'department_id',
+          [fn('COUNT', col('id')), 'staff_count']
+        ],
+        group: ['department_id'],
+        raw: true
+      }),
+      LeaveRequest.findAll({
+        where: {
+          start_date: {
+            [Op.between]: [startDate, endDate]
+          }
+        },
+        attributes: [
+          [col('applicant.department_id'), 'department_id'],
+          'status',
+          'request_type',
+          [fn('COUNT', col('LeaveRequest.id')), 'request_count'],
+          [fn('COALESCE', fn('SUM', col('LeaveRequest.day_count')), 0), 'sum_days'],
+          [fn('COALESCE', fn('SUM', col('LeaveRequest.ot_hours')), 0), 'sum_ot_hours']
+        ],
+        include: [
+          {
+            model: User,
+            as: 'applicant',
+            attributes: [],
+            where: { department_id: { [Op.in]: deptIds } },
+            required: true
+          }
+        ],
+        group: ['applicant.department_id', 'LeaveRequest.status', 'LeaveRequest.request_type'],
+        raw: true
+      })
+    ]);
+
+    for (const row of staffCountRows) {
+      staffCountByDept.set(Number(row.department_id), Number(row.staff_count || 0));
+    }
+
+    for (const row of requestAggRows) {
+      const deptId = Number(
+        row.department_id ?? row['applicant.department_id'] ?? row.applicant?.department_id
+      );
+      if (!aggByDept.has(deptId)) {
+        aggByDept.set(deptId, {
+          totalRequests: 0,
+          approvedCount: 0,
+          rejectedCount: 0,
+          pendingCount: 0,
+          cancelledCount: 0,
+          approvedLeaveDays: 0,
+          approvedOtHours: 0
+        });
       }
-    });
 
-    const requests = await LeaveRequest.findAll({
-      where: {
-        start_date: {
-          [Op.between]: [startDate, endDate]
+      const bucket = aggByDept.get(deptId);
+      const count = Number(row.request_count || 0);
+      bucket.totalRequests += count;
+
+      if (row.status === 'approved') {
+        bucket.approvedCount += count;
+        if (row.request_type === 'leave') {
+          bucket.approvedLeaveDays += Number(row.sum_days || 0);
+        } else if (row.request_type === 'overtime') {
+          bucket.approvedOtHours += Number(row.sum_ot_hours || 0);
         }
-      },
-      include: [
-        {
-          model: User,
-          as: 'applicant',
-          attributes: ['id', 'department_id'],
-          where: { department_id: dept.id },
-          required: true
-        }
-      ]
-    });
+      } else if (row.status === 'rejected') {
+        bucket.rejectedCount += count;
+      } else if (row.status === 'pending') {
+        bucket.pendingCount += count;
+      } else if (row.status === 'cancelled') {
+        bucket.cancelledCount += count;
+      }
+    }
+  }
 
-    const totalRequests = requests.length;
-    const approvedRequests = requests.filter((r) => r.status === 'approved');
-    const approvedCount = approvedRequests.length;
-    const rejectedCount = requests.filter((r) => r.status === 'rejected').length;
-    const pendingCount = requests.filter((r) => r.status === 'pending').length;
-    const cancelledCount = requests.filter((r) => r.status === 'cancelled').length;
+  const departmentsData = departments.map((dept) => {
+    const totalStaff = staffCountByDept.get(Number(dept.id)) || 0;
+    const bucket = aggByDept.get(Number(dept.id)) || {
+      totalRequests: 0,
+      approvedCount: 0,
+      rejectedCount: 0,
+      pendingCount: 0,
+      cancelledCount: 0,
+      approvedLeaveDays: 0,
+      approvedOtHours: 0
+    };
 
-    const approvedLeaveDays = approvedRequests
-      .filter((r) => r.request_type === 'leave')
-      .reduce((sum, r) => sum + Number(r.day_count || 0), 0);
-
-    const approvedOtHours = approvedRequests
-      .filter((r) => r.request_type === 'overtime')
-      .reduce((sum, r) => sum + Number(r.ot_hours || 0), 0);
-
-    const processed = approvedCount + rejectedCount;
+    const processed = bucket.approvedCount + bucket.rejectedCount;
     const approvalRate =
       processed > 0
-        ? `${((approvedCount / processed) * 100).toFixed(1)}%`
-        : totalRequests === 0
+        ? `${((bucket.approvedCount / processed) * 100).toFixed(1)}%`
+        : bucket.totalRequests === 0
           ? '100.0%'
           : '0.0%';
 
-    departmentsData.push({
+    return {
       id: dept.id,
       code: dept.code,
       name: dept.name,
       totalStaff,
-      totalRequests,
-      approvedCount,
-      rejectedCount,
-      pendingCount,
-      cancelledCount,
-      approvedLeaveDays,
-      approvedOtHours,
+      totalRequests: bucket.totalRequests,
+      approvedCount: bucket.approvedCount,
+      rejectedCount: bucket.rejectedCount,
+      pendingCount: bucket.pendingCount,
+      cancelledCount: bucket.cancelledCount,
+      approvedLeaveDays: Number(bucket.approvedLeaveDays.toFixed(2)),
+      approvedOtHours: Number(bucket.approvedOtHours.toFixed(2)),
       approvalRate
-    });
-  }
+    };
+  });
 
   // Tổng cộng toàn nhà máy (Grand Total)
   const grandTotalStaff = departmentsData.reduce((sum, d) => sum + d.totalStaff, 0);
@@ -138,8 +201,12 @@ export const calculateMonthlySummaryData = async (req) => {
   const grandRejectedCount = departmentsData.reduce((sum, d) => sum + d.rejectedCount, 0);
   const grandPendingCount = departmentsData.reduce((sum, d) => sum + d.pendingCount, 0);
   const grandCancelledCount = departmentsData.reduce((sum, d) => sum + d.cancelledCount, 0);
-  const grandApprovedLeaveDays = departmentsData.reduce((sum, d) => sum + d.approvedLeaveDays, 0);
-  const grandApprovedOtHours = departmentsData.reduce((sum, d) => sum + d.approvedOtHours, 0);
+  const grandApprovedLeaveDays = Number(
+    departmentsData.reduce((sum, d) => sum + d.approvedLeaveDays, 0).toFixed(2)
+  );
+  const grandApprovedOtHours = Number(
+    departmentsData.reduce((sum, d) => sum + d.approvedOtHours, 0).toFixed(2)
+  );
 
   const grandProcessed = grandApprovedCount + grandRejectedCount;
   const grandApprovalRate =
@@ -256,7 +323,8 @@ export const exportMonthlySummary = async (req, res, next) => {
         year: data.year,
         month: data.month || 'all',
         period: data.periodLabel,
-        department_id: req.query.department_id || (req.user.role === 'manager' ? data.managerDeptId : 'all'),
+        department_id:
+          req.query.department_id || (req.user.role === 'manager' ? data.managerDeptId : 'all'),
         departments_count: data.departmentsData.length,
         total_requests: data.grandTotal.totalRequests
       }
@@ -272,4 +340,3 @@ export const exportMonthlySummary = async (req, res, next) => {
     next(error);
   }
 };
-

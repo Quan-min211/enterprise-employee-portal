@@ -6,7 +6,7 @@ import { writeAuditLog } from '../utils/auditLogger.js';
 const DEFAULT_ANNUAL_DAYS = 12;
 
 /**
- * Đảm bảo bản ghi leave_balance tồn tại cho user + năm.
+ * Đảm bảo bản ghi leave_balance tồn tại cho 1 user + năm.
  * Tạo mới với entitlement mặc định nếu chưa có.
  */
 export const ensureBalance = async (userId, year, options = {}) => {
@@ -23,7 +23,69 @@ export const ensureBalance = async (userId, year, options = {}) => {
   return balance;
 };
 
-// GET /api/leaves/balances/me?year=YYYY — nhân viên xem số dư phép của mình
+/**
+ * Khởi tạo và nạp hàng loạt LeaveBalance cho danh sách userIds trong O(1) số câu truy vấn SQL
+ * (thay thế hoàn toàn vòng lặp `Promise.all(users.map(ensureBalance))` từng gây burst 220+ queries — IMP-11).
+ *
+ * @param {number[]} userIds
+ * @param {number} year
+ * @returns {Promise<Map<number, object>>} Map từ userId -> LeaveBalance instance
+ */
+export const ensureBalancesForUsers = async (userIds, year) => {
+  const normalizedIds = Array.from(
+    new Set(userIds.map((id) => Number(id)).filter((id) => Number.isInteger(id) && id > 0))
+  );
+  const balanceMap = new Map();
+
+  if (normalizedIds.length === 0) {
+    return balanceMap;
+  }
+
+  // Query #1: Lấy toàn bộ bản ghi đã có của danh sách nhân viên trong 1 câu SELECT duy nhất
+  const existingBalances = await LeaveBalance.findAll({
+    where: {
+      user_id: { [Op.in]: normalizedIds },
+      year
+    }
+  });
+
+  for (const bal of existingBalances) {
+    balanceMap.set(Number(bal.user_id), bal);
+  }
+
+  const missingUserIds = normalizedIds.filter((uid) => !balanceMap.has(uid));
+
+  if (missingUserIds.length > 0) {
+    // Query #2: Chèn gộp tất cả nhân viên chưa có quỹ phép năm bằng 1 câu INSERT IGNORE duy nhất
+    await LeaveBalance.bulkCreate(
+      missingUserIds.map((uid) => ({
+        user_id: uid,
+        year,
+        annual_entitlement: DEFAULT_ANNUAL_DAYS,
+        used_days: 0,
+        remaining_days: DEFAULT_ANNUAL_DAYS,
+        carried_over_days: 0
+      })),
+      { ignoreDuplicates: true }
+    );
+
+    // Query #3: Đọc lại các bản ghi vừa khởi tạo để trả về đầy đủ id & timestamps chuẩn ORM
+    const newlyFetched = await LeaveBalance.findAll({
+      where: {
+        user_id: { [Op.in]: missingUserIds },
+        year
+      }
+    });
+
+    for (const bal of newlyFetched) {
+      balanceMap.set(Number(bal.user_id), bal);
+    }
+  }
+
+  return balanceMap;
+};
+
+// GET /api/leave-balances/me?year=YYYY — nhân viên xem số dư phép của mình
 export const getMyBalance = async (req, res, next) => {
   try {
     const year = Number(req.query.year) || new Date().getFullYear();
@@ -34,7 +96,7 @@ export const getMyBalance = async (req, res, next) => {
   }
 };
 
-// GET /api/leaves/balances?year=YYYY&department_id= — manager/admin xem theo phòng ban
+// GET /api/leave-balances?year=YYYY&department_id=&user_id= — manager/admin xem theo phòng ban
 export const getBalances = async (req, res, next) => {
   try {
     const year = Number(req.query.year) || new Date().getFullYear();
@@ -55,24 +117,31 @@ export const getBalances = async (req, res, next) => {
     const users = await User.findAll({
       where: userWhere,
       attributes: ['id', 'full_name', 'employee_code', 'department_id'],
-      include: [{ model: Department, as: 'department', attributes: ['id', 'name', 'code'] }]
+      include: [{ model: Department, as: 'department', attributes: ['id', 'name', 'code'] }],
+      order: [['full_name', 'ASC']]
     });
 
-    // Đảm bảo có bản ghi balance cho mỗi user
-    const balances = await Promise.all(
-      users.map(async (user) => {
-        const balance = await ensureBalance(user.id, year);
-        return {
-          user: {
-            id: user.id,
-            full_name: user.full_name,
-            employee_code: user.employee_code,
-            department: user.department
-          },
-          balance
-        };
-      })
+    const balanceMap = await ensureBalancesForUsers(
+      users.map((u) => u.id),
+      year
     );
+
+    const balances = users.map((user) => ({
+      user: {
+        id: user.id,
+        full_name: user.full_name,
+        employee_code: user.employee_code,
+        department: user.department
+      },
+      balance: balanceMap.get(Number(user.id)) || {
+        user_id: user.id,
+        year,
+        annual_entitlement: DEFAULT_ANNUAL_DAYS,
+        used_days: 0,
+        remaining_days: DEFAULT_ANNUAL_DAYS,
+        carried_over_days: 0
+      }
+    }));
 
     res.status(200).json({ success: true, year, total: balances.length, balances });
   } catch (error) {
@@ -80,7 +149,7 @@ export const getBalances = async (req, res, next) => {
   }
 };
 
-// PUT /api/leaves/balances/:userId/:year — admin điều chỉnh số dư phép
+// PUT /api/leave-balances/:userId/:year — admin điều chỉnh số dư phép
 export const updateBalance = async (req, res, next) => {
   try {
     const { userId, year } = req.params;

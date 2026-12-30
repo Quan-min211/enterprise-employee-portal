@@ -85,6 +85,8 @@ describe('IMP-08 — Admin Leave Balance Adjustment API', () => {
     });
 
     vi.spyOn(LeaveBalance, 'findOrCreate').mockImplementation(async () => [balanceRecord, false]);
+    vi.spyOn(LeaveBalance, 'findAll').mockResolvedValue([balanceRecord]);
+    vi.spyOn(LeaveBalance, 'bulkCreate').mockResolvedValue([balanceRecord]);
     vi.spyOn(AuditLog, 'create').mockResolvedValue({ id: 1 });
   });
 
