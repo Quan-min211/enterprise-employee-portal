@@ -3653,6 +3653,15 @@ figure.status-chart,
   color: var(--text-muted);
 }
 
+.quick-action-btn {
+  text-align: left;
+  background-color: var(--surface);
+  cursor: pointer;
+  font-family: inherit;
+  font-weight: normal;
+}
+
+
 
 
 
