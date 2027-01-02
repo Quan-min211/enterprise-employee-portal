@@ -2,11 +2,14 @@
  * Supply-Chain Dependency Patching & CI/CD Security Scanning Tests — SEC-14
  *
  * Verifies that:
- * 1. `server/package.json` enforces patched versions for `express` (>= 4.21.2),
- *    `express-validator` (>= 7.3.0), `mysql2` (>= 3.12.0), and transitive `overrides`
- *    (`validator` >= 13.15.22, `vite` >= 5.4.21, `cross-spawn` >= 7.0.6).
- * 2. `client/package.json` enforces patched versions for `axios` (>= 1.8.2),
- *    `vite` (>= 5.4.15), and `react-router-dom` (>= 6.30.1 on v6), plus transitive `overrides`.
+ * 1. `server/package.json` enforces patched versions for `express` (>= 4.22.3),
+ *    `express-validator` (>= 7.3.0), `mysql2` (>= 3.26.0), `sequelize` (>= 6.37.8),
+ *    `nodemailer` (>= 11.4.1), `jsonwebtoken` (>= 9.0.3), and transitive `overrides`
+ *    (`validator` >= 13.15.22, `vite` >= 5.4.21, `cross-spawn` >= 7.1.1, `tinypool` >= 2.1.2,
+ *    `js-yaml` >= 4.3.3, `ws` >= 8.23.4).
+ * 2. `client/package.json` enforces patched versions for `axios` (>= 1.22.0),
+ *    `vite` (>= 5.4.21), `react-router-dom` (>= 7.18.8), and `jsdom` (>= 29.1.1),
+ *    plus transitive `overrides`.
  * 3. `.github/workflows/ci.yml` enforces least-privilege `contents: read` permissions,
  *    runs `npm audit --audit-level=high` on both `client` and `server`, and executes
  *    automated secret scanning via Gitleaks (`.gitleaks.toml`).
@@ -40,16 +43,22 @@ const isSemverAtLeast = (rangeStr, [minMajor, minMinor, minPatch]) => {
 describe('Backend Dependency Patch Levels — server/package.json (SEC-14)', () => {
   const serverPkg = JSON.parse(readRepoFile('server/package.json'));
 
-  it('upgrades express, express-validator, and mysql2 to patched releases', () => {
-    expect(isSemverAtLeast(serverPkg.dependencies?.express, [4, 21, 2])).toBe(true);
+  it('upgrades express, express-validator, mysql2, sequelize, nodemailer, and jsonwebtoken to patched releases', () => {
+    expect(isSemverAtLeast(serverPkg.dependencies?.express, [4, 22, 3])).toBe(true);
     expect(isSemverAtLeast(serverPkg.dependencies?.['express-validator'], [7, 3, 0])).toBe(true);
-    expect(isSemverAtLeast(serverPkg.dependencies?.mysql2, [3, 12, 0])).toBe(true);
+    expect(isSemverAtLeast(serverPkg.dependencies?.mysql2, [3, 26, 0])).toBe(true);
+    expect(isSemverAtLeast(serverPkg.dependencies?.sequelize, [6, 37, 8])).toBe(true);
+    expect(isSemverAtLeast(serverPkg.dependencies?.nodemailer, [11, 4, 1])).toBe(true);
+    expect(isSemverAtLeast(serverPkg.dependencies?.jsonwebtoken, [9, 0, 3])).toBe(true);
   });
 
-  it('enforces transitive overrides for validator, vite, and cross-spawn and exposes audit script', () => {
+  it('enforces transitive overrides for validator, vite, cross-spawn, tinypool, js-yaml, and ws and exposes audit script', () => {
     expect(isSemverAtLeast(serverPkg.overrides?.validator, [13, 15, 22])).toBe(true);
     expect(isSemverAtLeast(serverPkg.overrides?.vite, [5, 4, 21])).toBe(true);
-    expect(isSemverAtLeast(serverPkg.overrides?.['cross-spawn'], [7, 0, 6])).toBe(true);
+    expect(isSemverAtLeast(serverPkg.overrides?.['cross-spawn'], [7, 1, 1])).toBe(true);
+    expect(isSemverAtLeast(serverPkg.overrides?.tinypool, [2, 1, 2])).toBe(true);
+    expect(isSemverAtLeast(serverPkg.overrides?.['js-yaml'], [4, 3, 3])).toBe(true);
+    expect(isSemverAtLeast(serverPkg.overrides?.ws, [8, 23, 4])).toBe(true);
     expect(serverPkg.scripts?.['audit:security']).toContain('npm audit --audit-level=high');
   });
 });
@@ -57,19 +66,22 @@ describe('Backend Dependency Patch Levels — server/package.json (SEC-14)', () 
 describe('Frontend Dependency Patch Levels — client/package.json (SEC-14)', () => {
   const clientPkg = JSON.parse(readRepoFile('client/package.json'));
 
-  it('upgrades axios, vite, and react-router-dom (within v6) to patched releases', () => {
-    expect(isSemverAtLeast(clientPkg.dependencies?.axios, [1, 8, 2])).toBe(true);
+  it('upgrades axios, vite, react-router-dom, and jsdom to patched releases', () => {
+    expect(isSemverAtLeast(clientPkg.dependencies?.axios, [1, 22, 0])).toBe(true);
     expect(isSemverAtLeast(clientPkg.devDependencies?.vite, [5, 4, 15])).toBe(true);
-
-    const routerTuple = parseSemverTuple(clientPkg.dependencies?.['react-router-dom']);
-    expect(routerTuple).not.toBeNull();
-    expect(routerTuple[0]).toBe(6);
-    expect(isSemverAtLeast(clientPkg.dependencies?.['react-router-dom'], [6, 30, 1])).toBe(true);
+    expect(isSemverAtLeast(clientPkg.dependencies?.['react-router-dom'], [7, 18, 8])).toBe(true);
+    expect(isSemverAtLeast(clientPkg.devDependencies?.jsdom, [29, 1, 1])).toBe(true);
   });
 
-  it('enforces transitive overrides for vite and cross-spawn and exposes audit script', () => {
+  it('enforces transitive overrides for vite, cross-spawn, tinypool, follow-redirects, js-yaml, parse5, source-map-js, and ws', () => {
     expect(isSemverAtLeast(clientPkg.overrides?.vite, [5, 4, 21])).toBe(true);
-    expect(isSemverAtLeast(clientPkg.overrides?.['cross-spawn'], [7, 0, 6])).toBe(true);
+    expect(isSemverAtLeast(clientPkg.overrides?.['cross-spawn'], [7, 1, 1])).toBe(true);
+    expect(isSemverAtLeast(clientPkg.overrides?.tinypool, [2, 1, 2])).toBe(true);
+    expect(isSemverAtLeast(clientPkg.overrides?.['follow-redirects'], [1, 16, 2])).toBe(true);
+    expect(isSemverAtLeast(clientPkg.overrides?.['js-yaml'], [4, 3, 3])).toBe(true);
+    expect(isSemverAtLeast(clientPkg.overrides?.parse5, [8, 1, 1])).toBe(true);
+    expect(isSemverAtLeast(clientPkg.overrides?.['source-map-js'], [1, 2, 2])).toBe(true);
+    expect(isSemverAtLeast(clientPkg.overrides?.ws, [8, 23, 4])).toBe(true);
     expect(clientPkg.scripts?.['audit:security']).toContain('npm audit --audit-level=high');
   });
 });

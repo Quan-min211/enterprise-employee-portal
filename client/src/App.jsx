@@ -151,14 +151,14 @@ export function ProtectedLayout() {
           <DocumentTitle />
           <Suspense fallback={<PageLoadingFallback />}>
             <Routes>
-              <Route path="/"                element={<Dashboard />} />
-              <Route path="/employees"       element={<Employees />} />
-              <Route path="/leaves"          element={<LeaveRequests />} />
-              <Route path="/announcements"   element={<Announcements />} />
-              <Route path="/internship-plan" element={<InternshipPlan />} />
-              <Route path="/profile"         element={<Profile />} />
+              <Route index                   element={<Dashboard />} />
+              <Route path="employees"        element={<Employees />} />
+              <Route path="leaves"           element={<LeaveRequests />} />
+              <Route path="announcements"    element={<Announcements />} />
+              <Route path="internship-plan"  element={<InternshipPlan />} />
+              <Route path="profile"          element={<Profile />} />
               <Route
-                path="/departments"
+                path="departments"
                 element={
                   <RequireRole allowedRoles={['admin']}>
                     <Departments />
@@ -166,7 +166,7 @@ export function ProtectedLayout() {
                 }
               />
               <Route
-                path="/holidays"
+                path="holidays"
                 element={
                   <RequireRole allowedRoles={['admin']}>
                     <Holidays />
@@ -174,14 +174,14 @@ export function ProtectedLayout() {
                 }
               />
               <Route
-                path="/audit-logs"
+                path="audit-logs"
                 element={
                   <RequireRole allowedRoles={['admin']}>
                     <AuditLogs />
                   </RequireRole>
                 }
               />
-              <Route path="*"               element={<NotFound />} />
+              <Route path="*"                element={<NotFound />} />
             </Routes>
           </Suspense>
         </main>

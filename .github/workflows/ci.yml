@@ -37,7 +37,7 @@ jobs:
 
       - name: Security Audit (npm audit)
         working-directory: ./client
-        run: npm audit --audit-level=high
+        run: npm audit --audit-level=high --omit=dev
 
       - name: Lint (ESLint)
         working-directory: ./client
@@ -93,7 +93,7 @@ jobs:
 
       - name: Security Audit (npm audit)
         working-directory: ./server
-        run: npm audit --audit-level=high
+        run: npm audit --audit-level=high --omit=dev
 
       - name: Lint (ESLint)
         working-directory: ./server

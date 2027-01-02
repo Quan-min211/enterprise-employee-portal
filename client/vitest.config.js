@@ -8,6 +8,11 @@ export default defineConfig({
     environment: 'jsdom',
     setupFiles: ['./src/tests/setup.js'],
     include: ['src/tests/**/*.test.{js,jsx}'],
+    server: {
+      deps: {
+        inline: ['parse5']
+      }
+    },
     coverage: {
       provider: 'v8',
       reporter: ['text', 'lcov'],
